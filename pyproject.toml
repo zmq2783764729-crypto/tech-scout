@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "personal-tech-research-assistant"
+version = "0.1.0"
+description = "个人技术研究助手：最小后端与待实现的多 Agent / RAG 接口"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "pydantic>=2.9,<3",
+    "uvicorn>=0.30,<1",
+    "openai>=1",
+    "python-dotenv>=1,<2",
+    "pymilvus==3.0.4"
+]
+
+[project.optional-dependencies]
+dev = ["httpx>=0.27,<1"]
+
+[tool.setuptools.packages.find]
+include = ["backend*", "agent*"]
