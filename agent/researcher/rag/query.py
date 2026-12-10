@@ -2,5 +2,16 @@ from agent.schemas import ResearchTask
 
 
 def build_queries(task: ResearchTask) -> list[str]:
-    """TODO：生成 1～3 条去重查询，保留技术名称、版本和目标维度。"""
-    raise NotImplementedError("待实现研究员查询策略")
+    """整理 Planner 给出的查询词：去空白、去重，最多保留 3 条。"""
+    queries = []
+
+    for query in task.queries:
+        query = query.strip()
+
+        if query and query not in queries:
+            queries.append(query)
+
+    if not queries:
+        raise ValueError("当前研究任务没有可用的检索词")
+
+    return queries[:3]
