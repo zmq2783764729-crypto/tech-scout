@@ -1,12 +1,18 @@
 import unittest
+from unittest.mock import AsyncMock, patch
 
 import httpx
 
+from agent.schemas import ResearchReport
 from backend.main import create_app
 
 
-class BackendSkeletonTests(unittest.IsolatedAsyncioTestCase):
+class BackendTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        research_patch = patch("backend.services.run_research", new_callable=AsyncMock)
+        self.research = research_patch.start()
+        self.addCleanup(research_patch.stop)
+        self.research.side_effect = AssertionError("接口测试必须提供模拟研究结果")
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=create_app()), base_url="http://test"
         )
@@ -19,11 +25,56 @@ class BackendSkeletonTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok"})
 
+    async def test_homepage_and_assets_are_available(self):
+        response = await self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("text/html", response.headers["content-type"])
+        self.assertIn("TechScout", response.text)
+        for filename in ("styles.css", "app.js"):
+            with self.subTest(filename=filename):
+                asset = await self.client.get(f"/static/{filename}")
+                self.assertEqual(asset.status_code, 200)
+                self.assertTrue(asset.content)
+
+    async def test_static_route_cannot_expose_private_files(self):
+        for path in (
+            "/static/.env",
+            "/static/%2e%2e/.env",
+            "/static/%2e%2e%2f%2e%2e%2f.env",
+            "/static/%2e%2e%2fmain.py",
+        ):
+            with self.subTest(path=path):
+                response = await self.client.get(path)
+                self.assertEqual(response.status_code, 404)
+
     async def test_blank_question_is_rejected(self):
         response = await self.client.post("/api/research", json={"question": "   "})
         self.assertEqual(response.status_code, 422)
+        self.research.assert_not_awaited()
 
-    async def test_valid_request_reports_unimplemented_agent(self):
+    async def test_research_returns_report_and_passes_parameters(self):
+        report = ResearchReport(
+            question="耗时任务如何处理？",
+            status="insufficient_evidence",
+            markdown="# 研究报告\n\n当前资料未说明重试策略。",
+            limitations=["缺少重试策略"],
+        )
+        self.research.side_effect = None
+        self.research.return_value = report
+        response = await self.client.post("/api/research", json={
+            "question": report.question,
+            "max_subtasks": 2,
+            "max_review_rounds": 0,
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), report.model_dump())
+        self.research.assert_awaited_once()
+        request = self.research.await_args.args[0]
+        self.assertEqual(request.max_subtasks, 2)
+        self.assertEqual(request.max_review_rounds, 0)
+
+    async def test_unsupported_feature_returns_501(self):
+        self.research.side_effect = NotImplementedError("当前版本只支持本地知识库")
         response = await self.client.post("/api/research", json={"question": "比较两种技术方案"})
         self.assertEqual(response.status_code, 501)
         self.assertEqual(response.json()["detail"]["code"], "AGENT_NOT_IMPLEMENTED")
@@ -41,6 +92,7 @@ class BackendSkeletonTests(unittest.IsolatedAsyncioTestCase):
                     "/api/research", json={"question": "比较技术方案", **limits}
                 )
                 self.assertEqual(response.status_code, 422)
+        self.research.assert_not_awaited()
 
 
 if __name__ == "__main__":

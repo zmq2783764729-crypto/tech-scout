@@ -1,0 +1,219 @@
+const byId = (id) => document.getElementById(id);
+const form = byId("research-form");
+const question = byId("question");
+let currentReport = null;
+let busy = false;
+let timer;
+let noticeTimer;
+
+function element(tag, text, className = "") {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  node.className = className;
+  return node;
+}
+
+function notify(message) {
+  clearTimeout(noticeTimer);
+  byId("notice").textContent = message;
+  byId("notice").hidden = false;
+  noticeTimer = setTimeout(() => { byId("notice").hidden = true; }, 3000);
+}
+
+function setStatus(text, className = "") {
+  byId("report-status").textContent = text;
+  byId("report-status").className = `status-badge ${className}`;
+}
+
+function setBusy(value) {
+  busy = value;
+  byId("form-fields").disabled = value;
+  byId("button-spinner").hidden = !value;
+  byId("submit-label").textContent = value ? "正在研究…" : "开始研究";
+  byId("loading-state").hidden = !value;
+  byId("empty-state").hidden = value || Boolean(currentReport);
+  byId("report-content").hidden = value || !currentReport;
+  byId("report-panel").setAttribute("aria-busy", String(value));
+  byId("copy-button").disabled = value || !currentReport;
+  byId("download-button").disabled = value || !currentReport;
+  clearInterval(timer);
+  if (value) {
+    setStatus("研究中", "running");
+    const started = Date.now();
+    byId("elapsed-time").textContent = "已等待 0 秒";
+    timer = setInterval(() => {
+      byId("elapsed-time").textContent = `已等待 ${Math.floor((Date.now() - started) / 1000)} 秒`;
+    }, 1000);
+  } else if (currentReport) {
+    const partial = currentReport.status === "insufficient_evidence";
+    setStatus(partial ? "资料有缺口" : "研究完成", partial ? "partial" : "complete");
+  } else {
+    setStatus("等待开始");
+  }
+}
+
+// 通过 DOM 节点呈现 Markdown 的常用格式，原文中的 HTML 始终作为文字显示。
+function appendInline(parent, text) {
+  const pattern = /\*\*([^*]+)\*\*|`([^`]+)`|\[(E-[^\]\s]+)\]/g;
+  let offset = 0;
+  for (const match of text.matchAll(pattern)) {
+    parent.append(document.createTextNode(text.slice(offset, match.index)));
+    if (match[1]) parent.append(element("strong", match[1]));
+    else if (match[2]) parent.append(element("code", match[2]));
+    else {
+      const target = byId(`source-${match[3]}`);
+      const citation = element(target ? "a" : "span", match[0], "citation");
+      if (target) {
+        citation.href = `#${encodeURIComponent(target.id)}`;
+        citation.title = "查看引用原文";
+        citation.addEventListener("click", (event) => {
+          event.preventDefault();
+          target.open = true;
+          target.scrollIntoView({ block: "center" });
+          target.querySelector("summary").focus({ preventScroll: true });
+        });
+      }
+      parent.append(citation);
+    }
+    offset = match.index + match[0].length;
+  }
+  parent.append(document.createTextNode(text.slice(offset)));
+}
+
+function renderMarkdown(markdown) {
+  const root = byId("report-body");
+  root.replaceChildren();
+  let list = null;
+  let code = null;
+  for (const line of markdown.split(/\r?\n/)) {
+    if (/^\s*```/.test(line)) {
+      list = null;
+      if (code) code = null;
+      else { const pre = element("pre", ""); code = element("code", ""); pre.append(code); root.append(pre); }
+      continue;
+    }
+    if (code) { code.append(document.createTextNode(`${line}\n`)); continue; }
+    if (!line.trim()) { list = null; continue; }
+    const heading = line.match(/^(#{1,6})\s+(.*)$/);
+    const bullet = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)$/);
+    const quote = line.match(/^>\s?(.*)$/);
+    if (bullet) {
+      const tag = /^\s*\d+\./.test(line) ? "ol" : "ul";
+      if (!list || list.localName !== tag) { list = element(tag, ""); root.append(list); }
+      const item = element("li", ""); appendInline(item, bullet[1]); list.append(item);
+    } else {
+      list = null;
+      const node = element(heading ? `h${Math.min(heading[1].length + 1, 6)}` : quote ? "blockquote" : "p", "");
+      appendInline(node, heading ? heading[2] : quote ? quote[1] : line);
+      root.append(node);
+    }
+  }
+}
+
+function renderReport(report) {
+  byId("report-question").textContent = `研究问题：${report.question}`;
+  const evidence = report.evidence || [];
+  byId("evidence-count").textContent = `${evidence.length} 条`;
+  byId("evidence-list").replaceChildren();
+  for (const item of evidence) {
+    const details = element("details", "", "evidence-item");
+    details.id = `source-${item.evidence_id}`;
+    details.append(element("summary", `${item.source} · ${item.locator}`));
+    details.append(element("p", item.evidence_id, "evidence-meta"));
+    details.append(element("div", item.text, "evidence-text"));
+    byId("evidence-list").append(details);
+  }
+  if (!evidence.length) byId("evidence-list").append(element("p", "本次没有可引用的资料。", "no-evidence"));
+  const limitations = report.limitations || [];
+  byId("limitations-section").hidden = !limitations.length;
+  byId("limitations-list").replaceChildren(...limitations.map((text) => element("li", text)));
+  renderMarkdown(report.markdown);
+  currentReport = report;
+}
+
+function isValidReport(data) {
+  return data && typeof data.question === "string"
+    && typeof data.markdown === "string" && data.markdown.trim().length > 0
+    && ["completed", "insufficient_evidence"].includes(data.status)
+    && Array.isArray(data.evidence) && data.evidence.every((item) => item
+      && ["evidence_id", "source", "locator", "text"].every((key) => typeof item[key] === "string"))
+    && Array.isArray(data.limitations) && data.limitations.every((item) => typeof item === "string");
+}
+
+question.addEventListener("input", () => {
+  question.setCustomValidity("");
+  byId("question-count").textContent = `${Array.from(question.value).length} / 2000`;
+});
+document.querySelectorAll("[data-example]").forEach((button) => {
+  button.addEventListener("click", () => {
+    if (busy) return;
+    question.value = button.dataset.example;
+    question.dispatchEvent(new Event("input"));
+    question.focus();
+  });
+});
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (busy) return;
+  const text = question.value.trim();
+  if (Array.from(text).length < 3) {
+    question.setCustomValidity("请输入至少 3 个字符的研究问题。");
+    question.reportValidity();
+    return;
+  }
+  byId("form-error").hidden = true;
+  setBusy(true);
+  try {
+    const response = await fetch("/api/research", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: text, max_subtasks: Number(byId("max-subtasks").value), max_review_rounds: Number(byId("max-rounds").value) }),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      const detail = data?.detail;
+      const message = typeof detail === "string" ? detail : detail?.message || (Array.isArray(detail) ? detail[0]?.msg : null);
+      throw new Error(message || `研究暂时无法完成（HTTP ${response.status}），请稍后重试。`);
+    }
+    if (!isValidReport(data)) {
+      throw new Error("收到的报告格式不完整，请重试。");
+    }
+    renderReport(data);
+    if (window.innerWidth <= 740) byId("report-panel").scrollIntoView({ block: "start" });
+  } catch (error) {
+    byId("form-error").textContent = error instanceof TypeError ? "无法连接服务，请确认后端正在运行。" : error.message;
+    byId("form-error").hidden = false;
+  } finally {
+    setBusy(false);
+  }
+});
+
+byId("copy-button").addEventListener("click", async () => {
+  if (!currentReport || busy) return;
+  try { await navigator.clipboard.writeText(currentReport.markdown); notify("报告已复制"); }
+  catch { notify("复制失败，可以下载 Markdown 文件保存。"); }
+});
+byId("download-button").addEventListener("click", () => {
+  if (!currentReport || busy) return;
+  const url = URL.createObjectURL(new Blob([currentReport.markdown], { type: "text/markdown;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `techscout-${new Date().toISOString().replace(/[:.]/g, "-")}.md`;
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+async function checkService() {
+  try {
+    const response = await fetch("/health");
+    const data = await response.json();
+    if (!response.ok || data.status !== "ok") throw new Error();
+    byId("service-status").textContent = "服务可用";
+    byId("service-status").className = "service-status online";
+  } catch {
+    byId("service-status").textContent = "服务未连接";
+    byId("service-status").className = "service-status offline";
+  }
+}
+checkService();

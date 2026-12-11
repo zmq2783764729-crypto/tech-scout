@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="TechScout 个人技术研究助手：基于本地知识库，生成带引用的研究报告。">
+  <title>TechScout · 个人技术研究助手</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%233956e8'/%3E%3Cpath d='m27 12-4 11-11 5 5-12Z' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="TechScout 首页">
+        <svg class="brand-icon" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="currentColor"/><path d="m28 11-5 12-12 6 6-13Z" fill="white"/><circle cx="20" cy="20" r="2.5" fill="currentColor"/></svg>
+        <span>TechScout<small>个人技术研究助手</small></span>
+      </a>
+      <nav aria-label="辅助导航">
+        <span class="service-status" id="service-status" role="status">检查服务中</span>
+        <a class="docs-link" href="/docs" target="_blank" rel="noopener noreferrer">接口文档</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="intro" aria-labelledby="page-title">
+      <div><p class="eyebrow">YOUR RESEARCH WORKSPACE</p><h1 id="page-title">把技术问题，研究清楚。</h1><p class="intro-copy">从你的知识库出发，让每一个结论都有据可查。</p></div>
+      <span class="scope-label"><span aria-hidden="true">▤</span> 本地知识库</span>
+    </section>
+
+    <div class="workspace-grid">
+      <section class="panel question-panel" aria-labelledby="form-title">
+        <div class="panel-heading"><h2 id="form-title">开始一次研究</h2><p>提出问题，交给研究助手。</p></div>
+        <form id="research-form">
+          <fieldset id="form-fields">
+            <label for="question">你想研究什么？</label>
+            <textarea id="question" name="question" rows="7" required minlength="3" maxlength="2000" placeholder="例如：根据资料，说明耗时任务如何执行，以及用户如何查询任务状态。" aria-describedby="question-hint question-count"></textarea>
+            <div class="input-meta"><span id="question-hint">写清场景和关注点，结果会更具体。</span><span id="question-count">0 / 2000</span></div>
+            <div class="examples"><span class="field-caption">试试这些问题</span><div class="example-buttons"><button class="example" type="button" data-example="根据现有资料，说明耗时任务如何处理，以及用户如何查询任务状态。">后台任务处理</button><button class="example" type="button" data-example="根据现有资料，项目部署有哪些要求？还有哪些信息需要补充确认？">项目部署要求</button></div></div>
+            <div class="settings">
+              <div><label for="max-subtasks">最多研究子任务</label><select id="max-subtasks" name="max_subtasks"><option value="1">1 个</option><option value="2">2 个</option><option value="3" selected>3 个</option><option value="4">4 个</option><option value="5">5 个</option></select></div>
+              <div><label for="max-rounds">最多补查轮次</label><select id="max-rounds" name="max_review_rounds"><option value="0">不补查</option><option value="1" selected>1 轮</option><option value="2">2 轮</option></select></div>
+            </div>
+            <p class="settings-hint">资料不足时，助手会围绕缺口补充检索。</p>
+            <button id="submit-button" class="primary-button" type="submit"><span id="submit-label">开始研究</span><span id="button-spinner" class="spinner small" hidden aria-hidden="true"></span></button>
+          </fieldset>
+          <p id="form-error" class="form-error" role="alert" hidden></p>
+        </form>
+        <div class="source-note"><span class="note-icon" aria-hidden="true">◎</span><p><strong>结论来自你已导入的资料</strong><br>找不到依据的内容，会明确列为资料缺口。</p></div>
+      </section>
+
+      <section class="panel report-panel" aria-labelledby="report-title" aria-busy="false" id="report-panel">
+        <header class="report-heading"><div class="report-heading-title"><h2 id="report-title">研究报告</h2><span id="report-status" class="status-badge">等待开始</span></div><div class="report-actions"><button id="copy-button" class="text-button" type="button" disabled>复制</button><button id="download-button" class="text-button" type="button" disabled>下载 .md</button></div></header>
+        <div id="empty-state" class="empty-state">
+          <div class="paper-illustration" aria-hidden="true"><div class="paper-sheet"><span class="paper-mark">✦</span><i></i><i></i><i></i><div class="paper-citation">有据可查</div></div><span class="paper-orbit orbit-one"></span><span class="paper-orbit orbit-two"></span></div>
+          <h3>从一个好问题开始</h3><p>研究发现、引用原文和未解决的问题，<br>都会整理在这里。</p>
+          <div class="process-preview" aria-label="研究流程"><span>规划问题</span><b>·</b><span>检索资料</span><b>·</b><span>审核证据</span><b>·</b><span>生成报告</span></div>
+        </div>
+        <div id="loading-state" class="loading-state" role="status" hidden><span class="spinner" aria-hidden="true"></span><h3>正在研究你的问题</h3><p>助手正在处理资料并整理报告，请保持页面打开。</p><span id="elapsed-time" class="elapsed-time">已等待 0 秒</span></div>
+        <div id="report-content" class="report-content" hidden>
+          <p id="report-question" class="report-question"></p>
+          <article id="report-body" class="markdown-body" aria-label="报告正文"></article>
+          <aside id="limitations-section" class="limitations" hidden><h3>资料缺口与限制</h3><ul id="limitations-list"></ul></aside>
+          <section class="evidence-section" aria-labelledby="evidence-title"><div class="section-title"><h3 id="evidence-title">引用原文</h3><span id="evidence-count"></span></div><p class="section-description">展开来源，核对结论所依据的原始内容。</p><div id="evidence-list"></div></section>
+        </div>
+      </section>
+    </div>
+    <footer class="page-footer"><span>TechScout · 让研究有依据</span><span>报告仅基于当前知识库，请结合原文判断。</span></footer>
+  </main>
+  <div id="notice" class="notice" role="status" hidden></div>
+</body>
+</html>
