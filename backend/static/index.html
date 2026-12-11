@@ -8,6 +8,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%233956e8'/%3E%3Cpath d='m27 12-4 11-11 5 5-12Z' fill='white'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/app.js" defer></script>
+  <script src="/static/knowledge.js" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -26,7 +27,7 @@
   <main class="workspace">
     <section class="intro" aria-labelledby="page-title">
       <div><p class="eyebrow">YOUR RESEARCH WORKSPACE</p><h1 id="page-title">把技术问题，研究清楚。</h1><p class="intro-copy">从你的知识库出发，让每一个结论都有据可查。</p></div>
-      <span class="scope-label"><span aria-hidden="true">▤</span> 本地知识库</span>
+      <button type="button" class="scope-label" id="knowledge-button" aria-haspopup="dialog"><span aria-hidden="true">▤</span> 本地知识库<span class="knowledge-action">管理 / 导入</span></button>
     </section>
 
     <div class="workspace-grid">
@@ -68,6 +69,26 @@
     </div>
     <footer class="page-footer"><span>TechScout · 让研究有依据</span><span>报告仅基于当前知识库，请结合原文判断。</span></footer>
   </main>
+  <dialog id="knowledge-dialog" class="knowledge-dialog" aria-labelledby="knowledge-title">
+    <header class="knowledge-header"><div><p class="eyebrow">LOCAL KNOWLEDGE</p><h2 id="knowledge-title">本地知识库</h2></div><button id="knowledge-close" type="button" class="text-button">关闭</button></header>
+    <div class="knowledge-body">
+      <p class="knowledge-description">导入你的技术资料，让研究报告有更多依据。</p>
+      <form id="knowledge-form">
+        <label for="knowledge-files">选择本地文件</label>
+        <div class="upload-zone"><input id="knowledge-files" type="file" accept=".txt,.md" multiple required aria-describedby="upload-hint"><p id="upload-hint">支持 UTF-8 编码的 TXT / Markdown，单个文件最多 2 MB。</p></div>
+        <ul id="selected-files" class="selected-files" aria-label="已选择的文件" hidden></ul>
+        <div class="import-controls"><p>采用追加导入；同名且内容不同的文件不会被覆盖。</p><button id="import-button" type="submit" class="primary-button" disabled>导入知识库</button></div>
+      </form>
+      <p id="import-progress" class="import-progress" role="status" hidden></p>
+      <ul id="import-results" class="import-results" aria-label="本次导入结果" hidden></ul>
+      <p id="knowledge-error" class="form-error" role="alert" hidden></p>
+      <section class="knowledge-records" aria-labelledby="knowledge-records-title">
+        <div class="section-title"><h3 id="knowledge-records-title">本地文件与导入记录</h3><span id="knowledge-count">—</span><button id="knowledge-refresh" type="button" class="text-button">刷新列表</button></div>
+        <p class="section-description">“未登记”表示文件在本地，但尚无此页面的导入记录。</p>
+        <div id="knowledge-list" class="knowledge-list" aria-live="polite"></div>
+      </section>
+    </div>
+  </dialog>
   <div id="notice" class="notice" role="status" hidden></div>
 </body>
 </html>

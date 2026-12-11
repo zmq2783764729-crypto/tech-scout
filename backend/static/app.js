@@ -28,6 +28,7 @@ function setStatus(text, className = "") {
 function setBusy(value) {
   busy = value;
   byId("form-fields").disabled = value;
+  byId("knowledge-button").disabled = value;
   byId("button-spinner").hidden = !value;
   byId("submit-label").textContent = value ? "正在研究…" : "开始研究";
   byId("loading-state").hidden = !value;
