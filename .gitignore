@@ -12,3 +12,4 @@ data/index/*
 !data/index/.gitkeep
 data/reports/*
 !data/reports/.gitkeep
+data/eval/

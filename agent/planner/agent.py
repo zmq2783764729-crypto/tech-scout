@@ -6,40 +6,41 @@ from agent.schemas import ResearchPlan, ResearchRequest
 
 
 class PlannerAgent:
-    """根据用户问题生成研究计划。"""
+    """根据用户问题生成范围明确的研究计划。"""
 
     def __init__(self, llm: LLMClient):
         self.llm = llm
 
     async def run(self, request: ResearchRequest) -> ResearchPlan:
-        # 将这次研究的问题和任务数量限制交给模型。
         user_prompt = (
             f"用户问题：{request.question}\n"
-            f"最多拆分为 {request.max_subtasks} 个研究任务。"
+            f"最多允许 {request.max_subtasks} 个研究任务，"
+            "请根据实际需要决定数量。"
         )
 
-        # 调用共用的模型客户端，要求返回 ResearchPlan 结构。
         model_result = await self.llm.generate(
             system=SYSTEM_PROMPT,
             user=user_prompt,
             response_type=ResearchPlan,
         )
 
-        # 明确返回值的类型，方便后面访问 tasks、outline 等字段。
         plan = ResearchPlan.model_validate(model_result)
 
-        # 提示词中的限制还需要由代码检查。
+        # 任务数量上限由代码检查。
         if len(plan.tasks) > request.max_subtasks:
             raise ValueError(
                 f"研究任务数量超限：最多允许 {request.max_subtasks} 个，"
                 f"模型实际生成了 {len(plan.tasks)} 个"
             )
 
-        # 收集必须有内容的文本，避免模型返回空字符串。
-        required_texts = [plan.objective] + plan.outline
+        # 只有一个任务时，直接使用用户原问题，防止扩展调查范围。
+        if len(plan.tasks) == 1:
+            plan.tasks[0].questions = [request.question]
+
+        required_texts = [plan.objective, *plan.outline]
 
         for task_number, task in enumerate(plan.tasks, start=1):
-            # 由代码统一编号，保证同一份计划中的任务 ID 唯一。
+            # 任务编号统一由代码生成。
             task.task_id = f"task_{task_number}"
 
             required_texts.append(task.topic)
@@ -55,15 +56,13 @@ class PlannerAgent:
 if __name__ == "__main__":
     async def main():
         request = ResearchRequest(
-            question="研究 FastAPI 和 Django 在个人后端项目中的选型。",
+            question="松果 v2 的导出任务已经提交，我应该调用哪个接口跟踪它的进度？",
             max_subtasks=3,
         )
 
-        llm = LLMClient()
-        planner = PlannerAgent(llm)
+        planner = PlannerAgent(LLMClient())
+        plan = await planner.run(request)
 
-        research_plan = await planner.run(request)
-
-        print(research_plan.model_dump_json(indent=2))
+        print(plan.model_dump_json(indent=2))
 
     asyncio.run(main())

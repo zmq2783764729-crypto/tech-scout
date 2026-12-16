@@ -173,7 +173,11 @@ async def run_research(request: ResearchRequest) -> ResearchReport:
 if __name__ == "__main__":
     async def main():
         request = ResearchRequest(
-            question="根据现有资料，说明耗时任务如何处理、如何查询状态，以及失败后如何重试。",
+            question=(
+                "根据已入库论文，解释贫瘠高原（barren plateaus）的含义，"
+                "以及它会怎样影响变分量子算法的训练。"
+                "请给出资料引用和 PDF 页码。"
+            ),
             max_subtasks=2,
             max_review_rounds=1,
         )
