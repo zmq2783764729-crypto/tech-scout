@@ -16,7 +16,7 @@
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,pdf]"
 .\.venv\Scripts\python.exe -m uvicorn backend.main:app --reload
 ```
 
@@ -41,11 +41,13 @@ python -m venv .venv
 
 在页面输入问题、设置子任务上限和补查轮次后，点击“开始研究”。研究完成后可查看报告、展开引用原文、查看资料缺口，并复制或下载 Markdown。
 
-点击页面的“本地知识库”，可选择一个或多个 UTF-8 编码的 `.txt` / `.md` 文件（每个最多 2 MB）。页面逐个上传，通过已有 RAG 完成分块、向量化和 Milvus 写入，并显示文本块数量与导入结果。导入会调用配置的 Embedding 服务，请先启动 Milvus。
+点击页面的“本地知识库”，可一次选择多个文件：文字版论文 `.pdf` 每个最多 20 MiB，UTF-8 编码的 `.txt` / `.md` 每个最多 2 MiB。页面逐个上传，通过已有 RAG 完成解析、分块、向量化和 Milvus 写入，并显示已等待时间、文本块数量与导入结果。PDF 保留章节和原始页码，后续研究报告可据此引用。导入会调用配置的 Embedding 服务，请先启动 Milvus。
+
+网页当前适合可选中文字的论文 PDF，使用已有 Docling 结构解析，默认不开启 OCR。第一次解析可能需要下载模型，PDF 导入耗时较长，请保持页面打开。`pdf` 安装选项提供解析依赖，已安装这些依赖的环境可以直接使用。
 
 原文件保存到 `data/raw/`，导入记录保存在 `data/index/knowledge_imports.json`。相同文件名和内容会跳过已成功的重复导入；同名但内容不同会返回冲突，避免覆盖原文件及混入旧文本块。本版本为追加导入，不提供替换或删除。既有本地文件没有此页面的导入记录时显示“未登记”，不代表它未被手动写入过 Milvus。
 
-知识库接口：`GET /api/knowledge/documents` 查看列表，`POST /api/knowledge/import?filename=...` 以原始文件内容作为请求体导入。
+知识库接口：`GET /api/knowledge/documents` 查看列表及文本、PDF 各自的大小限制，`POST /api/knowledge/import?filename=...` 以原始文件内容作为请求体导入，PDF 直接传入二进制内容。
 
 实际研究需要配置根目录 `.env`、启动 Milvus，并预先导入资料。当前仅支持默认的本地知识库。页面的“服务可用”表示后端可访问，不代表模型和知识库已完成检查。请求期间显示真实等待时间，完成后一次性返回报告。
 

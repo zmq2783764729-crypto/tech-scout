@@ -5,6 +5,7 @@
   const filesInput = get("knowledge-files");
   let importing = false;
   let maxFileBytes = 2 * 1024 * 1024;
+  let maxPdfBytes = 20 * 1024 * 1024;
 
   function node(tag, text, className = "") {
     const item = document.createElement(tag);
@@ -14,7 +15,7 @@
   }
 
   function formatSize(size) {
-    return size < 1024 ? `${size} B` : size < 1024 * 1024 ? `${(size / 1024).toFixed(1)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`;
+    return size < 1024 ? `${size} B` : size < 1024 * 1024 ? `${(size / 1024).toFixed(1)} KiB` : `${(size / 1024 / 1024).toFixed(1)} MiB`;
   }
 
   function showError(message) {
@@ -65,6 +66,8 @@
       const data = await readResponse(await fetch("/api/knowledge/documents"));
       if (!Array.isArray(data.documents)) throw new Error("文件列表格式不正确，请重试。");
       if (Number.isInteger(data.max_file_bytes) && data.max_file_bytes > 0) maxFileBytes = data.max_file_bytes;
+      if (Number.isInteger(data.max_pdf_bytes) && data.max_pdf_bytes > 0) maxPdfBytes = data.max_pdf_bytes;
+      get("upload-hint").textContent = `支持文字版论文 PDF（最多 ${formatSize(maxPdfBytes)}），以及 UTF-8 编码的 TXT / Markdown（最多 ${formatSize(maxFileBytes)}）。`;
       renderFiles(data.documents);
     } catch (error) {
       showError(error instanceof TypeError ? "无法连接知识库服务，请确认后端已启动。" : error.message);
@@ -110,9 +113,10 @@
     if (!files.length) return;
     showError("");
     for (const file of files) {
-      if (!/\.(txt|md)$/i.test(file.name)) return showError(`“${file.name}”不是 TXT 或 Markdown 文件。`);
+      if (!/\.(txt|md|pdf)$/i.test(file.name)) return showError(`“${file.name}”不是 TXT、Markdown 或 PDF 文件。`);
       if (!file.size) return showError(`“${file.name}”是空文件。`);
-      if (file.size > maxFileBytes) return showError(`“${file.name}”超过 ${formatSize(maxFileBytes)} 的大小限制。`);
+      const limit = /\.pdf$/i.test(file.name) ? maxPdfBytes : maxFileBytes;
+      if (file.size > limit) return showError(`“${file.name}”超过 ${formatSize(limit)} 的大小限制。`);
     }
     setImporting(true);
     get("import-results").replaceChildren();
@@ -121,7 +125,14 @@
     let succeeded = 0;
     try {
       for (const [index, file] of files.entries()) {
-        get("import-progress").textContent = `正在导入 ${index + 1} / ${files.length}：${file.name}。正在处理资料，请保持页面打开。`;
+        const startedAt = performance.now();
+        const updateProgress = () => {
+          const seconds = Math.floor((performance.now() - startedAt) / 1000);
+          const hint = /\.pdf$/i.test(file.name) ? "PDF 解析和入库可能需要较长时间。" : "";
+          get("import-progress").textContent = `正在导入 ${index + 1} / ${files.length}：${file.name}。${hint}已等待 ${seconds} 秒，请保持页面打开。`;
+        };
+        updateProgress();
+        const progressTimer = window.setInterval(updateProgress, 1000);
         try {
           const response = await fetch(`/api/knowledge/import?filename=${encodeURIComponent(file.name)}`, {
             method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
@@ -134,6 +145,8 @@
         } catch (error) {
           const message = error instanceof TypeError ? "连接中断，请刷新列表确认后重试。" : error.message;
           get("import-results").append(node("li", `${file.name}：${message}`, "import-failure"));
+        } finally {
+          window.clearInterval(progressTimer);
         }
       }
       get("import-progress").textContent = `本次处理完成：成功 ${succeeded} 个，失败 ${files.length - succeeded} 个。`;

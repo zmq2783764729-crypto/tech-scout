@@ -92,6 +92,59 @@ class KnowledgeImportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual((self.raw / "Notes.MD").read_bytes(), content)
 
+    async def test_pdf_binary_is_preserved_and_duplicate_import_is_skipped(self):
+        content = b"%PDF-1.7\n%\xff\xfe\x00\nPDF binary test\n%%EOF"
+        response = await self.upload("paper.PDF", content)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["document"]["chunk_count"], 3)
+        self.assertEqual((self.raw / "paper.PDF").read_bytes(), content)
+        self.ingest.assert_called_once_with(self.raw / "paper.PDF")
+        self.assertEqual((await self.documents())[0]["status"], "indexed")
+
+        duplicate = await self.upload("paper.PDF", content)
+        self.assertEqual(duplicate.status_code, 200, duplicate.text)
+        self.assertTrue(duplicate.json()["duplicate"])
+        self.ingest.assert_called_once()
+
+    async def test_existing_pdf_is_listed_without_claiming_it_is_indexed(self):
+        (self.raw / "paper.pdf").write_bytes(b"%PDF-1.7\nexisting PDF")
+        document = (await self.documents())[0]
+        self.assertEqual(document["name"], "paper.pdf")
+        self.assertEqual(document["status"], "untracked")
+        self.ingest.assert_not_called()
+
+    async def test_non_pdf_content_is_rejected_before_ingestion(self):
+        for content in (b"", b"not a PDF", b"x" * 1024 + b"%PDF-1.7"):
+            with self.subTest(content_length=len(content)):
+                response = await self.upload("paper.pdf", content)
+                self.assertEqual(response.status_code, 400)
+        self.ingest.assert_not_called()
+        self.assertEqual(list(self.raw.iterdir()), [])
+
+    async def test_pdf_has_a_separate_size_limit_from_text(self):
+        limits = (await self.client.get("/api/knowledge/documents")).json()
+        self.assertEqual(limits["max_file_bytes"], 2 * 1024 * 1024)
+        self.assertEqual(limits["max_pdf_bytes"], 20 * 1024 * 1024)
+        with patch.object(knowledge, "MAX_FILE_BYTES", 32), patch.object(knowledge, "MAX_PDF_BYTES", 1024):
+            content = b"%PDF-1.7\n" + b"x" * 100
+            pdf = await self.upload("paper.pdf", content)
+            text = await self.upload("notes.txt", b"x" * 100)
+        self.assertEqual(pdf.status_code, 200, pdf.text)
+        self.assertEqual(text.status_code, 413)
+        self.assertFalse((self.raw / "notes.txt").exists())
+        self.ingest.assert_called_once()
+
+    async def test_chunked_pdf_upload_respects_its_size_limit(self):
+        async def chunks():
+            yield b"%PDF-1.7\n" + b"x" * 100
+            yield b"x" * 100
+
+        with patch.object(knowledge, "MAX_PDF_BYTES", 128):
+            response = await self.upload("paper.pdf", chunks())
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(list(self.raw.iterdir()), [])
+        self.ingest.assert_not_called()
+
     async def test_invalid_content_is_rejected_before_ingestion(self):
         for content, status in ((b"", 400), (b" \r\n\t", 400), (b"\xef\xbb\xbf  ", 400), (b"\xff\xfe\x00", 415)):
             with self.subTest(content=content):
@@ -101,7 +154,7 @@ class KnowledgeImportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(list(self.raw.iterdir()), [])
 
     async def test_unsupported_file_types_are_rejected(self):
-        for filename in ("notes.pdf", "notes.docx", "notes.html", "notes"):
+        for filename in ("notes.png", "notes.docx", "notes.html", "notes"):
             with self.subTest(filename=filename):
                 response = await self.upload(filename)
                 self.assertEqual(response.status_code, 415)

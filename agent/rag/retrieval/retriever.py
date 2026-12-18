@@ -1,6 +1,7 @@
 import asyncio
 
 from agent.rag.embedding.embedder import Embedder
+from agent.rag.reranking.reranker import rerank
 from agent.rag.storage.vector_store import VectorStore
 from agent.schemas import Evidence
 
@@ -8,11 +9,12 @@ from agent.schemas import Evidence
 async def retrieve(query, embedder, store, top_k=5):
     vectors = await embedder.embed([query])
 
+    # 先召回较多候选，给重排序模型提供选择空间。
     results = store.client.search(
         collection_name=store.collection_name,
         data=vectors,
         anns_field="vector",
-        limit=top_k * 3,
+        limit=20,
         output_fields=["text", "source_id", "source", "locator"],
     )
 
@@ -22,7 +24,6 @@ async def retrieve(query, embedder, store, top_k=5):
         row = hit["entity"]
         section = row["locator"].lower()
 
-        # 跳过参考文献章节，兼容大写标题和章节编号。
         if any(word in section for word in (
             "references", "bibliography", "参考文献"
         )):
@@ -40,31 +41,27 @@ async def retrieve(query, embedder, store, top_k=5):
             )
         )
 
-    return evidence_list[:top_k]
+    # 全部候选参与重排，最后才选出 top_k 条。
+    return await rerank(query, evidence_list, top_n=top_k)
 
 
 if __name__ == "__main__":
-    question = "变分量子算法中的贫瘠高原（barren plateaus）是什么？"
     store = VectorStore()
 
     try:
-        evidence_list = asyncio.run(
+        results = asyncio.run(
             retrieve(
-                query=question,
-                embedder=Embedder(),
-                store=store,
+                "变分量子算法中的贫瘠高原（barren plateaus）是什么？",
+                Embedder(),
+                store,
                 top_k=3,
             )
         )
 
-        print(f"问题：{question}")
-        print(f"找到 {len(evidence_list)} 条相关内容")
-
-        for index, evidence in enumerate(evidence_list, start=1):
-            print(f"\n========== 第 {index} 条 ==========")
-            print(f"来源：{evidence.source}")
-            print(f"位置：{evidence.locator}")
-            print(f"原文：\n{evidence.text}")
+        for item in results:
+            print(f"\n来源：{item.source}")
+            print(f"位置：{item.locator}")
+            print(item.text)
 
     finally:
         store.client.close()

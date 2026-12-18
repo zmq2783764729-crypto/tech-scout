@@ -75,7 +75,7 @@
       <p class="knowledge-description">导入你的技术资料，让研究报告有更多依据。</p>
       <form id="knowledge-form">
         <label for="knowledge-files">选择本地文件</label>
-        <div class="upload-zone"><input id="knowledge-files" type="file" accept=".txt,.md" multiple required aria-describedby="upload-hint"><p id="upload-hint">支持 UTF-8 编码的 TXT / Markdown，单个文件最多 2 MB。</p></div>
+        <div class="upload-zone"><input id="knowledge-files" type="file" accept=".txt,.md,.pdf" multiple required aria-describedby="upload-hint"><p id="upload-hint">支持文字版论文 PDF（最多 20 MiB），以及 UTF-8 编码的 TXT / Markdown（最多 2 MiB）。</p></div>
         <ul id="selected-files" class="selected-files" aria-label="已选择的文件" hidden></ul>
         <div class="import-controls"><p>采用追加导入；同名且内容不同的文件不会被覆盖。</p><button id="import-button" type="submit" class="primary-button" disabled>导入知识库</button></div>
       </form>
