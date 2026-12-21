@@ -47,7 +47,8 @@ function setBusy(value) {
     }, 1000);
   } else if (currentReport) {
     const partial = currentReport.status === "insufficient_evidence";
-    setStatus(partial ? "资料有缺口" : "研究完成", partial ? "partial" : "complete");
+    const clarify = currentReport.status === "needs_clarification";
+    setStatus(clarify ? "需要补充信息" : partial ? "资料有缺口" : currentReport.route === "direct" ? "回答完成" : "研究完成", partial || clarify ? "partial" : "complete");
   } else {
     setStatus("等待开始");
   }
@@ -112,7 +113,16 @@ function renderMarkdown(markdown) {
 }
 
 function renderReport(report) {
-  byId("report-question").textContent = `研究问题：${report.question}`;
+  byId("report-question").textContent = `问题：${report.question}`;
+  byId("report-title").textContent = report.route === "direct" ? "通用回答" : "研究报告";
+  byId("evidence-section").hidden = ["direct", "clarify"].includes(report.route);
+  const routes = { direct: "通用回答", rag: "快速 RAG", research: "深入研究", clarify: "澄清问题" };
+  byId("report-route").textContent = `${routes[report.route] || "深入研究"}${report.route_reason ? `：${report.route_reason}` : ""}`;
+  byId("warnings-section").hidden = !report.warnings?.length;
+  byId("warnings-list").replaceChildren(...(report.warnings || []).map((text) => element("li", text)));
+  const calls = report.tool_calls || [];
+  byId("tool-trace").hidden = !calls.length;
+  byId("tool-trace-list").replaceChildren(...calls.map((call) => element("li", `${call.role} → ${call.name}：${call.success ? "成功" : "失败"}`)));
   const evidence = report.evidence || [];
   byId("evidence-count").textContent = `${evidence.length} 条`;
   byId("evidence-list").replaceChildren();
@@ -135,7 +145,7 @@ function renderReport(report) {
 function isValidReport(data) {
   return data && typeof data.question === "string"
     && typeof data.markdown === "string" && data.markdown.trim().length > 0
-    && ["completed", "insufficient_evidence"].includes(data.status)
+    && ["completed", "insufficient_evidence", "needs_clarification"].includes(data.status)
     && Array.isArray(data.evidence) && data.evidence.every((item) => item
       && ["evidence_id", "source", "locator", "text"].every((key) => typeof item[key] === "string"))
     && Array.isArray(data.limitations) && data.limitations.every((item) => typeof item === "string");
@@ -158,8 +168,8 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (busy) return;
   const text = question.value.trim();
-  if (Array.from(text).length < 3) {
-    question.setCustomValidity("请输入至少 3 个字符的研究问题。");
+  if (!text) {
+    question.setCustomValidity("请输入问题。");
     question.reportValidity();
     return;
   }
@@ -169,7 +179,7 @@ form.addEventListener("submit", async (event) => {
     const response = await fetch("/api/research", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question: text, max_subtasks: Number(byId("max-subtasks").value), max_review_rounds: Number(byId("max-rounds").value) }),
+      body: JSON.stringify({ question: text, mode: byId("research-mode").value, use_web: byId("use-web").checked, max_subtasks: Number(byId("max-subtasks").value), max_review_rounds: Number(byId("max-rounds").value) }),
     });
     const data = await response.json().catch(() => null);
     if (!response.ok) {

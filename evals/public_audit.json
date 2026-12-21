@@ -1,0 +1,26 @@
+{
+  "reviewer": "本次实现助手对照公开参考答案和实际工具上下文审阅；非独立人工专家评审",
+  "rubric": "有答案题：2=核心回答完整且无已知事实错误；1=部分回答、未能确认参考答案或核心正确但附加事实有误；0=核心回答错误或偏离问题。正确性与引用支持分别统计。无答案题允许给出有据背景，但必须明确指出所问信息缺失且不编造目标答案。支持度按整条研究发现判定，任何关键事实缺乏实际上下文支撑即为 false；引用支持只检查该条引用的原文。",
+  "cases": [
+    {"id":"98c8ed9019e43839ffb53a714bc37fbb1c28fe2c","unanswerable_handling":true,"supported":[true,true,true,true],"citation_supported":[true,true,true,false],"notes":"明确指出声誉影响的方向、幅度未给出，没有虚构具体机制；第4条将声誉影响附在数据规模段落上，该引用没有声誉信息，实际另一段才讨论归一化声誉影响。"},
+    {"id":"347dc2fd6427b39cf2358d43864750044437dff8","unanswerable_handling":true,"supported":[true,true],"citation_supported":[true,true],"notes":"区分依存嵌入作为一种输入与UD特征数量；明确数量缺失，不把输入类型数冒充标签数。"},
+    {"id":"a913aa14d4e05cc9d658bf6697fe5b2652589b1b","unanswerable_handling":true,"supported":[true,true,true],"citation_supported":[true,true,true],"notes":"只复述来源中的单标签、部分标签和PoS关系；发现INLINEFORM占位符，不猜测BIO等具体编码。"},
+    {"id":"c316d7d0c80b8f720ff90a8bb84a8b879a3ef7ea","unanswerable_handling":true,"supported":[true,true,true],"citation_supported":[true,true,true],"notes":"没有把三个规则基础列表当成规则总条数；明确总数未知，阶段与列表内容均有实际依据。"},
+    {"id":"044c66c6b7ff7378682f24887b05e1af79dcd04f","unanswerable_handling":true,"supported":[false,false],"citation_supported":[false,false],"notes":"未编造共享任务名次，目标信息缺失的处理正确；但两条发现将局部片段未列名次扩大为论文全篇不提供名次，实际上下文不足以证明这种全篇否定。分数58.9与差2.25本身有据。"},
+    {"id":"c9eae337edea0edb12030a7d4b01c3a3c73c16d3","answer_score":2,"supported":[true,true,true,true,true,true,true],"citation_supported":[true,true,true,true,true,true,true],"notes":"三种评测维度与任一完整参考答案一致，Phrase Overlap、Jaccard、语法和人工评测细节逐项可定位。"},
+    {"id":"2974237446d04da33b78ce6d22a477cdf80877b7","answer_score":2,"supported":[true,true,true],"citation_supported":[true,true,true],"notes":"准确区分词典定义、相对于可信来源的新颖性操作指标与作者假设。"},
+    {"id":"3e0fd1a3944e207edbbe7c7108239dbaf3bccd4f","answer_score":2,"supported":[true,true],"citation_supported":[true,true],"notes":"五个领域及对应语料来源均与公开答案及实际两段原文一致。"},
+    {"id":"7caeb5ef6f2985b2cf383cd01765d247c936605f","answer_score":2,"supported":[true,true,true,true,true],"citation_supported":[true,true,true,true,true],"notes":"命中帧跳过与多线程惰性计算这一参考答案；47.2%、10.8%、58%以及跳过2/3等附加数字均有据。"},
+    {"id":"c87966e7f497975b76a60f6be50c33d296a4a4e7","answer_score":2,"supported":[true,true,true,true,true],"citation_supported":[true,true,true,true,true],"notes":"包含定义的主要标准，同时保留原文对定义未统一、严格子集及社会语境的限定，没有把五项强行写为所有定义都必需。"},
+    {"id":"85e417231a4bbb6691f7a89bd81710525f8fec4c","answer_score":2,"supported":[true,true,true],"citation_supported":[true,true,true],"notes":"Yes与参考一致；202条谣言、202条非谣言及按时间均分的细节均可定位。该题因参考答案表示形式混合而分在abstractive组，不意味着问题语义不是是非题。"},
+    {"id":"ff36168caf48161db7039e3bd4732cef31d4de99","answer_score":2,"supported":[true,true],"citation_supported":[true,true],"notes":"明确SVM胜于随机森林，四个准确率及数据规模、80/20划分均准确。"},
+    {"id":"573b8b1ad919d3fd0ef7df84e55e5bfd165b3e84","answer_score":2,"supported":[true,true],"citation_supported":[true,true],"notes":"按参考答案正确区分抽查100个与检查所有样本；94.6%和1.916均有据，补充说明无法确认额外全量筛查。"},
+    {"id":"9595fdf7b51251679cd39bc4f6befc81f09c853c","answer_score":2,"supported":[true,true,true,true],"citation_supported":[true,true,true,true],"notes":"建筑师依据卫星及街景评分的核心正确，1–9、两类、333、76%、kappa0.169及ResNet50细节可定位。"},
+    {"id":"2b32cf05c5e736f764ceecc08477e20ab9f2f5d7","answer_score":1,"supported":[true,true,true,true],"citation_supported":[true,true,true,true],"notes":"公开参考为Yes或With post-processing，模型未能确认第二子任务的前后F1比较，按冻结参考不算完整正确。实际正文只有TABREF33指针，没有表体；保守说明缺口有据，不能直接归为幻觉。"},
+    {"id":"caebea05935cae1f5d88749a2fc748e62976eab7","answer_score":0,"label_dispute":true,"supported":[true,true,true],"citation_supported":[true,true,true],"notes":"公开参考均为No，模型回答Yes，严格参考口径计0且不改标签。但实际原文明示作者比较了概率和SVM两个基线，Yes有直接依据；问题是否只指主系统存在范围歧义，不应把该例简单归为生成幻觉。"},
+    {"id":"e099a37db801718ab341ac9a380a146c7452fd21","answer_score":0,"supported":[false,true],"citation_supported":[false,true],"notes":"把binary codes误解为编译机器码，转而回答来源不涉及二进制程序；实际问题针对论文学习出的二值文档表示。背景表示方法正确，但未回答原题，是术语理解偏移。"},
+    {"id":"f6346828c2f44529dc307abf04dd246bfeb4a9b2","answer_score":1,"supported":[true,false,true,true],"citation_supported":[true,false,true,true],"notes":"Yes及混合压缩优于单项方法的核心正确；第2条把原文relative percentages写成relative percentage points，混淆相对百分比与百分点。不得将该附加单位错误计为完全正确。"},
+    {"id":"ed7ce13cd95f7664a5e4fc530dcf72dc3808dced","answer_score":1,"supported":[false,false,true],"citation_supported":[false,false,true],"notes":"公开参考为Yes；回答正确描述动态构图和反传，但把问题提升为是否正式证明数学上处处可微并转为无法确认，按参考只计部分。前两条关于整篇论文未声称或未证明的否定超出局部上下文能证明的范围。"},
+    {"id":"3614c1f1435b7c1fd1f7f0041219eebf5bcff473","answer_score":2,"supported":[true,true,true,false],"citation_supported":[true,true,true,false],"notes":"No及葡语实验、未来可迁移性、葡语POS配置正确。最后一条把所引相关工作段落扩大为整篇其他语言只在相关工作出现，局部引用不足以证明全篇范围；核心回答仍与参考一致。"}
+  ]
+}

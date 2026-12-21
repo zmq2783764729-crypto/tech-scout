@@ -5,7 +5,10 @@ from langgraph.graph import END, START, StateGraph
 from typing_extensions import TypedDict
 
 from agent.llm import LLMClient
+from agent.direct import answer_direct
 from agent.planner.agent import PlannerAgent
+from agent.rag.answer import quick_report
+from agent.runtime import tool_calls, warnings
 from agent.rag.embedding.embedder import Embedder
 from agent.rag.pipeline import RAGPipeline
 from agent.rag.storage.vector_store import VectorStore
@@ -56,9 +59,11 @@ def build_retry_task(
     return retry_task
 
 
-def build_graph(request: ResearchRequest, llm: LLMClient, rag: RAGPipeline):
+def build_graph(request: ResearchRequest, llm: LLMClient, rag: RAGPipeline, plan=None, paper_importer=None):
     planner = PlannerAgent(llm)
-    researcher = ResearcherAgent(llm, rag)
+    tool_options = dict(use_web=request.use_web, paper_importer=paper_importer,
+                        paper_budget={"remaining": 1, "lock": asyncio.Lock()})
+    researcher = ResearcherAgent(llm, rag, **tool_options)
     reviewer = ReviewerAgent(llm)
     writer = WriterAgent(llm)
 
@@ -66,7 +71,7 @@ def build_graph(request: ResearchRequest, llm: LLMClient, rag: RAGPipeline):
 
     async def planner_node(state: ResearchState):
         print("Planner：正在生成研究计划")
-        return {"plan": await planner.run(request)}
+        return {"plan": plan if plan is not None else await planner.run(request)}
 
     async def research_one(task: ResearchTask):
         async with semaphore:
@@ -129,16 +134,32 @@ def build_graph(request: ResearchRequest, llm: LLMClient, rag: RAGPipeline):
         )
         return {"report": report}
 
-    # 注册四个节点。
+    async def quick_node(state):
+        return {"report": await quick_report(request, llm, rag, **tool_options)}
+
+    async def clarify_node(state):
+        return {"report": clarification_report(request, state["plan"])}
+
+    async def direct_node(state):
+        return {"report": await answer_direct(request, llm)}
+
+    # 注册研究节点与快速、澄清分支。
     graph = StateGraph(ResearchState)
     graph.add_node("planner", planner_node)
+    graph.add_node("quick", quick_node)
+    graph.add_node("clarify", clarify_node)
+    graph.add_node("direct", direct_node)
     graph.add_node("researcher", researcher_node)
     graph.add_node("reviewer", reviewer_node)
     graph.add_node("writer", writer_node)
 
     # 连接运行顺序，并在审核之后设置分支。
     graph.add_edge(START, "planner")
-    graph.add_edge("planner", "researcher")
+    graph.add_conditional_edges("planner", lambda state: state["plan"].route,
+                                {"direct": "direct", "rag": "quick", "research": "researcher", "clarify": "clarify"})
+    graph.add_edge("direct", END)
+    graph.add_edge("quick", END)
+    graph.add_edge("clarify", END)
     graph.add_edge("researcher", "reviewer")
     graph.add_conditional_edges(
         "reviewer",
@@ -150,41 +171,35 @@ def build_graph(request: ResearchRequest, llm: LLMClient, rag: RAGPipeline):
     return graph.compile()
 
 
-async def run_research(request: ResearchRequest) -> ResearchReport:
-    if request.use_web or request.knowledge_base_id != "default":
-        raise NotImplementedError("当前版本只支持默认的本地知识库")
+def clarification_report(request, plan):
+    return ResearchReport(question=request.question, status="needs_clarification", route="clarify",
+                          route_reason=plan.reason, markdown=plan.clarification)
 
-    store = VectorStore()
 
+async def run_research(request: ResearchRequest, paper_importer=None) -> ResearchReport:
+    if request.knowledge_base_id != "default":
+        raise NotImplementedError("当前版本只支持默认知识库")
+    warning_token, trace_token = warnings.set([]), tool_calls.set([])
+    store = None
     try:
-        rag = RAGPipeline(Embedder(), store)
-        graph = build_graph(request, LLMClient(), rag)
-
-        final_state = await graph.ainvoke({
-            "results": {},
-            "retry_round": 0,
-        })
-
-        return final_state["report"]
+        llm = LLMClient()
+        plan = (ResearchPlan(objective=request.question, route=request.mode, reason="用户指定回答方式")
+                if request.mode in {"rag", "direct"} else await PlannerAgent(llm).run(request))
+        if plan.route == "clarify":
+            report = clarification_report(request, plan)
+        elif plan.route == "direct":
+            report = await answer_direct(request, llm)
+        else:
+            store = VectorStore()
+            graph = build_graph(request, llm, RAGPipeline(Embedder(), store), plan, paper_importer)
+            state = await graph.ainvoke({"results": {}, "retry_round": 0})
+            report = state["report"]
+        report.route, report.route_reason = plan.route, plan.reason
+        report.warnings = list(dict.fromkeys([*report.warnings, *(warnings.get() or [])]))
+        report.tool_calls = list(tool_calls.get() or [])
+        return report
     finally:
-        store.client.close()
-
-
-if __name__ == "__main__":
-    async def main():
-        request = ResearchRequest(
-            question=(
-                "根据已入库论文，解释贫瘠高原（barren plateaus）的含义，"
-                "以及它会怎样影响变分量子算法的训练。"
-                "请给出资料引用和 PDF 页码。"
-            ),
-            max_subtasks=2,
-            max_review_rounds=1,
-        )
-
-        report = await run_research(request)
-
-        print(f"\n报告状态：{report.status}\n")
-        print(report.markdown)
-
-    asyncio.run(main())
+        warnings.reset(warning_token)
+        tool_calls.reset(trace_token)
+        if store is not None:
+            store.client.close()

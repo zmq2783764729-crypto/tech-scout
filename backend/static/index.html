@@ -36,14 +36,17 @@
         <form id="research-form">
           <fieldset id="form-fields">
             <label for="question">你想研究什么？</label>
-            <textarea id="question" name="question" rows="7" required minlength="3" maxlength="2000" placeholder="例如：根据资料，说明耗时任务如何执行，以及用户如何查询任务状态。" aria-describedby="question-hint question-count"></textarea>
+            <textarea id="question" name="question" rows="7" required minlength="1" maxlength="2000" placeholder="例如：现在几点了？或者，根据资料说明耗时任务如何执行。" aria-describedby="question-hint question-count"></textarea>
             <div class="input-meta"><span id="question-hint">写清场景和关注点，结果会更具体。</span><span id="question-count">0 / 2000</span></div>
             <div class="examples"><span class="field-caption">试试这些问题</span><div class="example-buttons"><button class="example" type="button" data-example="根据现有资料，说明耗时任务如何处理，以及用户如何查询任务状态。">后台任务处理</button><button class="example" type="button" data-example="根据现有资料，项目部署有哪些要求？还有哪些信息需要补充确认？">项目部署要求</button></div></div>
             <div class="settings">
+              <div><label for="research-mode">回答方式</label><select id="research-mode"><option value="auto">自动判断</option><option value="direct">通用回答</option><option value="rag">快速 RAG</option><option value="research">深入研究</option></select></div>
               <div><label for="max-subtasks">最多研究子任务</label><select id="max-subtasks" name="max_subtasks"><option value="1">1 个</option><option value="2">2 个</option><option value="3" selected>3 个</option><option value="4">4 个</option><option value="5">5 个</option></select></div>
               <div><label for="max-rounds">最多补查轮次</label><select id="max-rounds" name="max_review_rounds"><option value="0">不补查</option><option value="1" selected>1 轮</option><option value="2">2 轮</option></select></div>
             </div>
             <p class="settings-hint">资料不足时，助手会围绕缺口补充检索。</p>
+            <label class="web-option"><input type="checkbox" id="use-web"> 允许 Agent 联网搜索和导入 arXiv 论文</label>
+            <p class="settings-hint">由 Agent 按需选择，整个请求最多尝试导入 1 篇；下载和解析可能较慢。</p>
             <button id="submit-button" class="primary-button" type="submit"><span id="submit-label">开始研究</span><span id="button-spinner" class="spinner small" hidden aria-hidden="true"></span></button>
           </fieldset>
           <p id="form-error" class="form-error" role="alert" hidden></p>
@@ -61,9 +64,12 @@
         <div id="loading-state" class="loading-state" role="status" hidden><span class="spinner" aria-hidden="true"></span><h3>正在研究你的问题</h3><p>助手正在处理资料并整理报告，请保持页面打开。</p><span id="elapsed-time" class="elapsed-time">已等待 0 秒</span></div>
         <div id="report-content" class="report-content" hidden>
           <p id="report-question" class="report-question"></p>
+          <p id="report-route" class="section-description"></p>
+          <details id="tool-trace" hidden><summary>查看工具调用记录</summary><ul id="tool-trace-list"></ul></details>
+          <aside id="warnings-section" class="limitations" hidden><h3>本次运行提示</h3><ul id="warnings-list"></ul></aside>
           <article id="report-body" class="markdown-body" aria-label="报告正文"></article>
           <aside id="limitations-section" class="limitations" hidden><h3>资料缺口与限制</h3><ul id="limitations-list"></ul></aside>
-          <section class="evidence-section" aria-labelledby="evidence-title"><div class="section-title"><h3 id="evidence-title">引用原文</h3><span id="evidence-count"></span></div><p class="section-description">展开来源，核对结论所依据的原始内容。</p><div id="evidence-list"></div></section>
+          <section id="evidence-section" class="evidence-section" aria-labelledby="evidence-title"><div class="section-title"><h3 id="evidence-title">引用原文</h3><span id="evidence-count"></span></div><p class="section-description">展开来源，核对结论所依据的原始内容。</p><div id="evidence-list"></div></section>
         </div>
       </section>
     </div>
@@ -82,6 +88,12 @@
       <p id="import-progress" class="import-progress" role="status" hidden></p>
       <ul id="import-results" class="import-results" aria-label="本次导入结果" hidden></ul>
       <p id="knowledge-error" class="form-error" role="alert" hidden></p>
+      <section class="paper-search" aria-labelledby="paper-search-title">
+        <h3 id="paper-search-title">联网搜索论文</h3>
+        <p class="section-description">来源为 arXiv。建议输入英文主题词，也可直接输入论文 ID，例如 2005.11401。每次最多显示 5 篇。</p>
+        <form id="paper-search-form"><label for="paper-query">论文主题 / arXiv ID</label><div class="paper-query-row"><input id="paper-query" type="text" required maxlength="300" placeholder="retrieval augmented generation"><button id="paper-search-button" class="primary-button" type="submit">搜索论文</button></div></form>
+        <div id="paper-results" aria-live="polite"></div>
+      </section>
       <section class="knowledge-records" aria-labelledby="knowledge-records-title">
         <div class="section-title"><h3 id="knowledge-records-title">本地文件与导入记录</h3><span id="knowledge-count">—</span><button id="knowledge-refresh" type="button" class="text-button">刷新列表</button></div>
         <p class="section-description">“未登记”表示文件在本地，但尚无此页面的导入记录。</p>

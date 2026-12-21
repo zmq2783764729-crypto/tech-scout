@@ -59,7 +59,7 @@ async def run_route(question, route, rag):
         result = await answer(question, rag)
         # 来源清单包含全部候选，不参与正文引用统计。
         return result.partition("\n\n本次检索资料：\n")[0], "answered"
-    request = ResearchRequest(question=question, max_subtasks=3, max_review_rounds=1)
+    request = ResearchRequest(question=question, mode="research", max_subtasks=3, max_review_rounds=1)
     graph = build_graph(request, LLMClient(), rag)
     state = await graph.ainvoke({"results": {}, "retry_round": 0})
     report = state["report"]

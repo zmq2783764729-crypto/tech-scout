@@ -91,6 +91,7 @@ def document_info(path: Path, record: dict | None) -> dict:
         "chunk_count": record.get("chunk_count") if record and status == "indexed" else None,
         "imported_at": record.get("imported_at") if record else None,
         "error": error,
+        "paper": record.get("paper") if record else None,
     }
 
 

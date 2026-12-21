@@ -2,7 +2,9 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import httpx
+from openai import APITimeoutError
 
+from agent.runtime import AgentOutputError
 from agent.schemas import ResearchReport
 from backend.main import create_app
 
@@ -72,6 +74,26 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         request = self.research.await_args.args[0]
         self.assertEqual(request.max_subtasks, 2)
         self.assertEqual(request.max_review_rounds, 0)
+
+    async def test_clarification_report_is_a_successful_response(self):
+        self.research.side_effect = None
+        self.research.return_value = ResearchReport(question="比较一下", status="needs_clarification",
+                                                    route="clarify", markdown="你想比较哪些技术？")
+        response = await self.client.post("/api/research", json={"question": "比较一下", "mode": "auto"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["route"], "clarify")
+
+    async def test_execution_errors_are_sanitized_including_task_groups(self):
+        cases = [(APITimeoutError(request=httpx.Request("POST", "https://private")), 504),
+                 (AgentOutputError("private generated text"), 502),
+                 (ExceptionGroup("private group", [AgentOutputError("private")]), 502),
+                 (RuntimeError("private upstream body"), 500)]
+        for error, status in cases:
+            with self.subTest(status=status), self.assertLogs("techscout", level="ERROR"):
+                self.research.side_effect = error
+                response = await self.client.post("/api/research", json={"question": "解释一下 RAG"})
+                self.assertEqual(response.status_code, status)
+                self.assertNotIn("private", response.text)
 
     async def test_unsupported_feature_returns_501(self):
         self.research.side_effect = NotImplementedError("当前版本只支持本地知识库")

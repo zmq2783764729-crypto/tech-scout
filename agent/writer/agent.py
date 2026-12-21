@@ -1,4 +1,3 @@
-import asyncio
 import json
 
 from pydantic import BaseModel, Field
@@ -15,6 +14,7 @@ from agent.schemas import (
     ReviewFeedback,
 )
 from agent.writer.prompts import SYSTEM_PROMPT
+from agent.tools.registry import build_tools
 
 
 class ReportSection(BaseModel):
@@ -77,15 +77,25 @@ class WriterAgent:
             indent=2,
         )
 
+        def validate(draft):
+            if review.decision == "pass" and not draft.sections:
+                raise ValueError("审核通过的报告不能没有结论")
+            for section in draft.sections:
+                if not section.title.strip():
+                    raise ValueError("报告小节标题不能为空")
+                for finding in section.findings:
+                    if not finding.claim.strip():
+                        raise ValueError("报告结论不能为空")
+                    unknown = set(finding.evidence_ids) - evidence_by_id.keys()
+                    if unknown:
+                        raise ValueError(f"报告引用了不存在的证据：{sorted(unknown)}")
+
         model_result = await self.llm.generate(
-            system=SYSTEM_PROMPT,
+            role="writer", tools=build_tools(evidence=evidence_by_id), system=SYSTEM_PROMPT,
             user=user_prompt,
-            response_type=ReportDraft,
+            response_type=ReportDraft, validate=validate,
         )
         draft = ReportDraft.model_validate(model_result)
-
-        if review.decision == "pass" and not draft.sections:
-            raise ValueError("审核通过的报告不能没有研究结论")
 
         # 3. 检查引用，把结构化小节转换成 Markdown。
         report_parts = ["# 技术研究报告", f"研究问题：{request.question}"]
@@ -98,19 +108,10 @@ class WriterAgent:
             report_parts.append("现有资料尚不能形成可确认的研究结论。")
 
         for section in draft.sections:
-            if not section.title.strip():
-                raise ValueError("报告小节标题不能为空")
-
             report_parts.append(f"## {section.title}")
 
             for finding in section.findings:
-                if not finding.claim.strip():
-                    raise ValueError("报告结论不能为空")
-
                 for evidence_id in finding.evidence_ids:
-                    if evidence_id not in evidence_by_id:
-                        raise ValueError(f"报告引用了不存在的证据：{evidence_id}")
-
                     used_evidence[evidence_id] = evidence_by_id[evidence_id]
 
                 citations = " ".join(
@@ -146,54 +147,3 @@ class WriterAgent:
             evidence=list(used_evidence.values()),
             limitations=limitations,
         )
-
-
-if __name__ == "__main__":
-    async def main():
-        request = ResearchRequest(
-            question="耗时任务如何处理，失败后如何重试？"
-        )
-        plan = ResearchPlan(
-            objective=request.question,
-            tasks=[
-                ResearchTask(
-                    task_id="task_1",
-                    topic="耗时任务处理",
-                    questions=[request.question],
-                    queries=["后台执行 任务编号 失败重试"],
-                )
-            ],
-            outline=["任务处理方式", "失败重试策略"],
-        )
-
-        # 手工准备一份带有资料缺口的研究结果。
-        evidence = Evidence(
-            evidence_id="E-demo-1",
-            chunk_id="demo-1",
-            source_id="demo",
-            source="demo.md",
-            locator="演示片段",
-            text="耗时任务交给后台执行，接口先返回任务编号。",
-        )
-        result = ResearchResult(
-            task_id="task_1",
-            findings=[
-                Finding(
-                    claim="耗时任务在后台执行，接口返回任务编号。",
-                    evidence_ids=["E-demo-1"],
-                )
-            ],
-            evidence=[evidence],
-            missing_information=["资料没有说明失败后的重试策略。"],
-        )
-        review = ReviewFeedback(
-            decision="insufficient",
-            missing_points=["资料没有说明失败后的重试策略。"],
-        )
-
-        writer = WriterAgent(LLMClient())
-        report = await writer.run(request, plan, [result], review)
-
-        print(report.markdown)
-
-    asyncio.run(main())

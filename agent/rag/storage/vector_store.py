@@ -62,25 +62,3 @@ class VectorStore:  # Milvus 存储：保存文本块、向量和来源信息
             collection_name=self.collection_name,
             data=data,
         )
-
-
-if __name__ == "__main__":
-    import asyncio
-
-    from agent.rag.loading.loader import load_documents
-    from agent.rag.chunking.splitter import split_documents_by_characters
-    from agent.rag.embedding.embedder import Embedder
-
-    async def main():
-        documents = load_documents(PROJECT_ROOT / "data/raw/demo.md")
-        chunks = split_documents_by_characters(documents)
-        vectors = await Embedder().embed([chunk.text for chunk in chunks])
-
-        store = VectorStore()
-        try:
-            store.upsert(chunks, vectors)
-            print(f"写入完成，本次处理了 {len(chunks)} 个文本块")
-        finally:
-            store.client.close()
-
-    asyncio.run(main())

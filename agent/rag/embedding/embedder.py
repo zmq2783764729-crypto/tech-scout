@@ -1,4 +1,3 @@
-import asyncio
 import os
 from pathlib import Path
 
@@ -33,11 +32,3 @@ class Embedder:  # 调用现成的 Embedding 模型，将文本转换为向量
                 vectors.extend(item.embedding for item in items)
 
         return vectors
-
-
-if __name__ == "__main__":
-    texts = ["Redis 可以缓存热点数据。", "FastAPI 支持异步请求处理。"]
-    vectors = asyncio.run(Embedder().embed(texts))
-
-    print("向量数量：", len(vectors))
-    print("向量维度：", len(vectors[0]))

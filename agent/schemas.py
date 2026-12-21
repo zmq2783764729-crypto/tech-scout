@@ -2,15 +2,16 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ResearchRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
-    question: str = Field(min_length=3, max_length=2000)
+    question: str = Field(min_length=1, max_length=2000)
     knowledge_base_id: str = Field(default="default", pattern=r"^[A-Za-z0-9_-]{1,64}$")
     use_web: bool = False
+    mode: Literal["auto", "direct", "rag", "research"] = "auto"
     max_subtasks: int = Field(default=3, ge=1, le=5)
     max_review_rounds: int = Field(default=1, ge=0, le=2)
 
@@ -24,8 +25,20 @@ class ResearchTask(BaseModel):
 
 class ResearchPlan(BaseModel):
     objective: str
-    tasks: list[ResearchTask] = Field(min_length=1, max_length=5)
-    outline: list[str] = Field(min_length=1)
+    intent: str = "other"
+    route: Literal["direct", "rag", "research", "clarify"] = "research"
+    reason: str = ""
+    clarification: str = ""
+    tasks: list[ResearchTask] = Field(default_factory=list, max_length=5)
+    outline: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_route(self):
+        if self.route == "research" and (not self.tasks or not self.outline):
+            raise ValueError("深入研究必须包含任务和提纲")
+        if self.route == "clarify" and not self.clarification.strip():
+            raise ValueError("澄清路线必须给出需要用户补充的问题")
+        return self
 
 
 class Document(BaseModel):
@@ -64,7 +77,11 @@ class ReviewFeedback(BaseModel):
 
 class ResearchReport(BaseModel):
     question: str
-    status: Literal["completed", "insufficient_evidence"]
+    status: Literal["completed", "insufficient_evidence", "needs_clarification"]
     markdown: str
     evidence: list[Evidence] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
+    route: Literal["direct", "rag", "research", "clarify"] = "research"
+    route_reason: str = ""
+    warnings: list[str] = Field(default_factory=list)
+    tool_calls: list[dict] = Field(default_factory=list)

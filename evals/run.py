@@ -29,6 +29,9 @@ async def evaluate(cases, chunks, mode):
             "chunking": "recursive",
             "embedding_model": os.environ["EMBEDDING_MODEL"],
             "llm_model": os.getenv("LLM_MODEL") if mode != "retrieve" else None,
+            "role_models": {role: os.getenv(f"{role.upper()}_MODEL") or os.getenv("LLM_MODEL")
+                            for role in ("planner", "researcher", "reviewer", "writer")},
+            "rag_route": "single_researcher_with_tools",
             "cases": [case.id for case in cases],
         }
         (directory / "config.json").write_text(

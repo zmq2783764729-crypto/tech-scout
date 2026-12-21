@@ -2,9 +2,10 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from openai import AsyncOpenAI
+from openai import APIError, AsyncOpenAI
 
 from agent.schemas import Evidence
+from agent.runtime import warn
 
 
 load_dotenv(Path(__file__).resolve().parents[3] / ".env")
@@ -19,10 +20,19 @@ async def rerank(
     if not evidence or top_n <= 0:
         return []
 
+    try:
+        return await _rerank(query, evidence, min(top_n, len(evidence)))
+    except (APIError, ValueError, KeyError, TypeError, IndexError):
+        warn("重排序服务未完成，本次使用向量检索顺序。")
+        return evidence[:top_n]
+
+
+async def _rerank(query, evidence, top_n):
     async with AsyncOpenAI(
         api_key=os.environ["RERANK_API_KEY"],
         base_url=os.environ["RERANK_BASE_URL"],
         timeout=30,
+        max_retries=0,
     ) as client:
         result = await client.post(
             "/reranks",
@@ -35,5 +45,9 @@ async def rerank(
             cast_to=object,
         )
 
-    # 模型返回排好序的 index，用它取回对应的完整证据。
-    return [evidence[item["index"]] for item in result["results"]]
+    indices = [item["index"] for item in result["results"]]
+    if len(indices) != top_n or len(set(indices)) != len(indices) or any(
+        type(index) is not int or not 0 <= index < len(evidence) for index in indices
+    ):
+        raise ValueError("重排响应的文档序号无效")
+    return [evidence[index] for index in indices]

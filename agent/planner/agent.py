@@ -1,68 +1,37 @@
-import asyncio
-
 from agent.llm import LLMClient
 from agent.planner.prompts import SYSTEM_PROMPT
 from agent.schemas import ResearchPlan, ResearchRequest
+from agent.tools.registry import build_tools
 
 
 class PlannerAgent:
-    """根据用户问题生成范围明确的研究计划。"""
-
     def __init__(self, llm: LLMClient):
         self.llm = llm
 
     async def run(self, request: ResearchRequest) -> ResearchPlan:
-        user_prompt = (
-            f"用户问题：{request.question}\n"
-            f"最多允许 {request.max_subtasks} 个研究任务，"
-            "请根据实际需要决定数量。"
+        def validate(plan):
+            if not plan.objective.strip() or len(plan.tasks) > request.max_subtasks:
+                raise ValueError("研究目标不能为空，任务数不能超过用户上限")
+            if request.mode == "research" and plan.route != "research":
+                raise ValueError("用户选择深入研究，必须返回 research 路线及完整计划")
+            if request.mode == "rag" and plan.route != "rag":
+                raise ValueError("用户选择快速回答，必须返回 rag 路线")
+            if request.mode == "direct" and plan.route != "direct":
+                raise ValueError("用户选择通用回答，必须返回 direct 路线")
+            texts = [*plan.outline]
+            for task in plan.tasks:
+                texts.extend([task.topic, *task.questions, *task.queries])
+            if any(not text.strip() for text in texts):
+                raise ValueError("任务内容和查询词不能为空")
+
+        plan = await self.llm.generate(
+            role="planner", tools=build_tools(), system=SYSTEM_PROMPT,
+            user=(f"用户问题：{request.question}\n任务数上限：{request.max_subtasks}；"
+                  f"模式：{request.mode}；允许联网补充论文：{request.use_web}"),
+            response_type=ResearchPlan, validate=validate,
         )
-
-        model_result = await self.llm.generate(
-            system=SYSTEM_PROMPT,
-            user=user_prompt,
-            response_type=ResearchPlan,
-        )
-
-        plan = ResearchPlan.model_validate(model_result)
-
-        # 任务数量上限由代码检查。
-        if len(plan.tasks) > request.max_subtasks:
-            raise ValueError(
-                f"研究任务数量超限：最多允许 {request.max_subtasks} 个，"
-                f"模型实际生成了 {len(plan.tasks)} 个"
-            )
-
-        # 只有一个任务时，直接使用用户原问题，防止扩展调查范围。
         if len(plan.tasks) == 1:
             plan.tasks[0].questions = [request.question]
-
-        required_texts = [plan.objective, *plan.outline]
-
-        for task_number, task in enumerate(plan.tasks, start=1):
-            # 任务编号统一由代码生成。
-            task.task_id = f"task_{task_number}"
-
-            required_texts.append(task.topic)
-            required_texts.extend(task.questions)
-            required_texts.extend(task.queries)
-
-        if any(not text.strip() for text in required_texts):
-            raise ValueError("研究计划中存在空白内容，请重新生成")
-
+        for number, task in enumerate(plan.tasks, start=1):
+            task.task_id = f"task_{number}"
         return plan
-
-
-if __name__ == "__main__":
-    async def main():
-        request = ResearchRequest(
-            question="松果 v2 的导出任务已经提交，我应该调用哪个接口跟踪它的进度？",
-            max_subtasks=3,
-        )
-
-        planner = PlannerAgent(LLMClient())
-        plan = await planner.run(request)
-
-        print(plan.model_dump_json(indent=2))
-
-    asyncio.run(main())

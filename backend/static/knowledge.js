@@ -42,6 +42,13 @@
       const row = node("div", "", "knowledge-file");
       const info = node("div", "", "knowledge-file-info");
       info.append(node("strong", file.name));
+      if (file.paper) {
+        const source = node("a", file.paper.title);
+        source.href = file.paper.page_url;
+        source.target = "_blank";
+        source.rel = "noopener noreferrer";
+        info.append(source);
+      }
       const metadata = [formatSize(file.size_bytes)];
       if (Number.isInteger(file.chunk_count)) metadata.push(`${file.chunk_count} 个文本块`);
       if (file.imported_at) {
@@ -85,11 +92,14 @@
     get("import-button").disabled = importing || !filesInput.files.length;
   }
 
-  function setImporting(value) {
+  function setImporting(value, label = "正在导入…") {
     importing = value;
     filesInput.disabled = value;
     get("import-button").disabled = value || !filesInput.files.length;
-    get("import-button").textContent = value ? "正在导入…" : "导入知识库";
+    get("import-button").textContent = value ? label : "导入知识库";
+    get("paper-query").disabled = value;
+    get("paper-search-button").disabled = value;
+    get("paper-results").querySelectorAll("button").forEach((button) => { button.disabled = value; });
     get("knowledge-close").disabled = value;
     get("knowledge-refresh").disabled = value;
     dialog.setAttribute("aria-busy", String(value));
@@ -156,4 +166,71 @@
       setImporting(false);
     }
   });
+
+  // 搜索只读取论文元数据；用户选择后才下载全文并调用已有 RAG 入库。
+  get("paper-search-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (importing) return;
+    const query = get("paper-query").value.trim();
+    if (!query) return;
+    showError("");
+    setImporting(true, "导入知识库");
+    get("paper-search-button").textContent = "搜索中…";
+    get("paper-results").textContent = "正在查询 arXiv，请稍候…";
+    try {
+      const data = await readResponse(await fetch(`/api/knowledge/papers/search?query=${encodeURIComponent(query)}`));
+      if (!Array.isArray(data.papers)) throw new Error("论文列表格式不正确，请重试。");
+      const list = get("paper-results");
+      list.replaceChildren();
+      for (const paper of data.papers) {
+        const card = node("article", "", "paper-card");
+        const title = node("a", paper.title, "paper-title");
+        title.href = paper.page_url; title.target = "_blank"; title.rel = "noopener noreferrer";
+        card.append(title, node("p", `${paper.paper_id} · ${paper.published.slice(0, 10)} · ${paper.authors.slice(0, 4).join(", ")}`, "section-description"));
+        const details = node("details", "");
+        details.append(node("summary", "查看摘要"), node("p", paper.summary));
+        const button = node("button", "下载并导入知识库", "text-button");
+        button.type = "button";
+        button.addEventListener("click", () => importPaper(paper, button));
+        card.append(details, button); list.append(card);
+      }
+      if (!data.papers.length) list.append(node("p", "未找到论文，请缩短检索词或换用英文主题词。"));
+    } catch (error) {
+      get("paper-results").replaceChildren();
+      showError(error instanceof TypeError ? "无法连接服务，请检查网络后重试。" : error.message);
+    } finally {
+      get("paper-search-button").textContent = "搜索论文";
+      setImporting(false);
+    }
+  });
+
+  async function importPaper(paper, button) {
+    if (importing) return;
+    showError("");
+    setImporting(true, "导入知识库");
+    button.textContent = "正在下载并入库…";
+    get("import-progress").hidden = false;
+    const started = Date.now();
+    const progress = () => {
+      get("import-progress").textContent = `正在下载、解析并入库 ${paper.paper_id}，已等待 ${Math.floor((Date.now() - started) / 1000)} 秒。请保持页面打开。`;
+    };
+    progress();
+    const timer = setInterval(progress, 1000);
+    try {
+      const data = await readResponse(await fetch("/api/knowledge/papers/import", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paper_id: paper.paper_id }),
+      }));
+      if (data.document?.status !== "indexed") throw new Error("未收到完整导入结果，请刷新列表确认。");
+      get("import-progress").textContent = data.duplicate ? "该版本论文已入库，已跳过重复处理。" : `导入完成：${data.document.chunk_count} 个文本块。`;
+      button.textContent = "已入库 · 可再次检查";
+    } catch (error) {
+      get("import-progress").textContent = "本次论文导入未完成，可以重试。";
+      button.textContent = "重试导入";
+      showError(error instanceof TypeError ? "连接中断，请刷新列表确认后重试。" : error.message);
+    } finally {
+      clearInterval(timer);
+      await refreshFiles();
+      setImporting(false);
+    }
+  }
 })();
