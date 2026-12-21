@@ -1,119 +1,266 @@
-# 个人技术研究助手
+# TechScout
 
-一个供个人开发、用于求职展示的多 Agent + RAG 项目。
+**个人技术研究助手 · Multi-Agent × RAG × Tool Calling**
 
-已接入本地知识库检索、四个 Agent 和 LangGraph 编排，可通过网页或 HTTP 接口生成带引用的研究报告。
+从本地技术资料和 arXiv 论文中查找证据，通过规划、研究、审查与写作协作，生成附带原文引用的研究报告。
 
-支持各角色独立配置模型、统一工具注册、模型自主调用 RAG 和论文工具，以及输出纠正、重排序降级。具体流程见[路由、容错与论文工具说明](docs/routing_and_papers.md)。
+[快速开始](#快速开始) · [工作流程](#工作流程) · [评测结果](#评测结果) · [项目结构](#项目结构) · [文档](#文档)
 
-- [项目设计文档](docs/project_design.md)：范围、目录、4 个 Agent、RAG 各步骤、开发顺序和代码预算。
-- [RAG 实现教程](docs/rag_implementation.md)：从加载、分块到索引与检索，逐步实现本地证据查询。
-- [RAG 第二课：文档分块](docs/rag_step_02_chunking.md)：接着已完成的加载函数，实现分块、重叠和原文定位。
-- [论文 RAG 评测方案](docs/rag_evaluation_plan.md)与[首轮实测结果](docs/rag_evaluation_results.md)：24 题已执行，保留原始结果和错误分析；[标注题库](evals/paper_cases.jsonl)。
-- [公开数据评测](docs/public_rag_evaluation_results.md)：SciFact 全部300道测试查询、QASPER 100道抽样问答，附[冻结方案](docs/public_rag_evaluation_plan.md)与[召回优化面试回答](docs/rag_recall_interview.md)。
-- `backend/`：FastAPI 服务；`backend/static/` 是原生 HTML、CSS、JavaScript 页面，无需安装前端依赖。
-- `agent/`：Planner、Researcher、Reviewer、Writer，以及共享 RAG 和研究编排入口。
+## 能做什么
 
-## 启动后端
+- **研究技术问题**：自动选择通用回答、快速 RAG、深入研究或澄清路线；复杂问题拆成子任务，审查发现缺口后定向补查。
+- **管理本地知识库**：通过网页导入 PDF、Markdown 和 TXT，完成解析、分块、向量化与 Milvus 写入，展示导入状态和文本块数量。
+- **搜索并导入论文**：手动搜索 arXiv、查看摘要后选择导入；也可允许 Researcher 自主搜索、选择论文并入库。
+- **核对结论来源**：报告展示证据原文、文件来源、章节与 PDF 页码，支持复制和下载 Markdown。
+- **配置不同角色模型**：Planner、Researcher、Reviewer、Writer 和通用回答节点可分别配置模型、服务地址及凭据。
+- **查看实际工具调用**：统一注册通用和专用工具，网页展示调用角色、工具名称与执行状态；调用次数和补查轮次均有上限。
 
-需要 Python 3.11 或以上版本。在项目根目录执行：
+例如，导入 RAG 相关论文后，可以提出：
+
+> 根据论文解释 RAG-Sequence 与 RAG-Token 的区别，并列出支持结论的原文。
+>
+> 比较资料中几种检索方案的适用场景，指出目前证据不足、需要补充验证的地方。
+
+## 技术架构
+
+| 层次 | 技术与实现 |
+| --- | --- |
+| 页面与 API | 原生 HTML / CSS / JavaScript、FastAPI、Uvicorn |
+| Agent 编排 | LangGraph 状态图、异步子任务、有限轮次审查补查 |
+| 模型接口 | OpenAI 兼容 Chat Completions、Tool Calling、角色独立模型配置 |
+| 数据约束 | Pydantic 结构化输出、工具参数与角色权限校验、引用 ID 校验 |
+| 文档处理 | Docling PDF 结构解析；递归字符、Markdown 标题、语义分块 |
+| 检索链路 | Embedding API、Milvus COSINE 召回、Rerank API |
+| 评测 | BEIR SciFact、AI2 QASPER、BM25 / Dense / RRF / Rerank 对照 |
+
+### 工作流程
+
+```mermaid
+flowchart TD
+    Q[用户问题] --> P[Planner 路由与任务规划]
+    P -->|信息不足| C[返回澄清问题]
+    P -->|日常与通用问题| D[Direct 通用回答]
+    P -->|本地资料问答| R[Researcher 工具调用与回答]
+    P -->|深入研究| T[Researcher 并发处理子任务]
+    T --> V[Reviewer 审查证据与缺口]
+    V -->|需要补查且未超限| T
+    V -->|结束审查| W[Writer 汇总研究报告]
+    D --> O[返回结果与运行记录]
+    R --> O
+    W --> O
+```
+
+深入研究使用四个 Agent 分工。快速 RAG 直接复用 Researcher；通用回答只使用通用工具。手动选择 `direct` 或 `rag` 时跳过 Planner，通用回答与澄清无需连接 Milvus。
+
+Agent 通过结构化计划、研究结果和审查意见交接。工具由模型按需选择，角色顺序和补查上限由 LangGraph 与代码控制。
+
+### RAG 流程
+
+```mermaid
+flowchart LR
+    F[PDF / Markdown / TXT] --> L[加载与结构解析]
+    L --> S[分块并保留来源位置]
+    S --> E[Embedding API]
+    E --> M[(Milvus)]
+    Q[检索问题] --> QE[Query Embedding]
+    QE --> M
+    M --> K[召回 20 条候选]
+    K --> RR[Rerank 筛选证据]
+    RR --> A[回答与原文引用]
+```
+
+- **PDF**：Docling 解析阅读顺序、章节与表格，结构分块时保留页码与标题上下文；超长内容按 token 限长，默认过滤参考文献。
+- **TXT / Markdown**：可选 `recursive`、`markdown`、`semantic` 三种策略，后续共用向量化与入库链路。
+- **检索与引用**：先召回 20 条候选，再重排返回少量证据。引用 ID 与原文由程序保存，Researcher 只能引用实际检索到的证据。
+- **异常处理**：重排失败回退到向量顺序并提示；JSON 或业务校验失败最多纠正一次，避免无限循环。
+
+### 统一工具
+
+| 工具 | 用途 |
+| --- | --- |
+| `get_current_time` | 获取真实 UTC 与北京时间 |
+| `read_evidence` | 按已有证据 ID 读取原文和来源 |
+| `retrieve_knowledge` | 查询本地知识库，执行向量检索和重排 |
+| `search_papers` | 搜索 arXiv 论文标题、作者、摘要及版本 ID |
+| `import_paper` | 下载选定论文，解析并写入知识库 |
+
+工具在 [`agent/tools/registry.py`](agent/tools/registry.py) 中统一注册，按角色和联网开关开放。论文搜索摘要和导入成功记录不作为正文证据，导入后仍需检索全文。
+
+每个 Agent 一次运行最多实际执行 4 个工具调用；深入研究最多并发 3 个子任务，整个请求共享 1 次论文导入尝试额度。更多细节见[路由、模型与工具说明](docs/routing_and_papers.md)。
+
+## 评测结果
+
+采用公开人工标注，分别检查相关论文检索与论文内证据检索。RRF 权重只用 SciFact train 的 40 道查询选择，测试阶段固定参数；逐题排序、错误、实际模型用量与代码快照均有保留。
+
+| 测试任务 | 测试范围 | 纯向量 Recall@3 | Dense20 + Rerank Recall@3 |
+| --- | --- | ---: | ---: |
+| [BEIR SciFact](https://github.com/beir-cellar/beir) 相关论文检索 | 5,183 篇摘要，官方 test 全部 300 题 | 72.47% | **78.99%** |
+| [AI2 QASPER](https://allenai.org/data/qasper) 论文内证据检索 | 87 篇论文正文，抽样 100 题中的 80 道有答案题 | 48.96% | **62.23%** |
+
+**指标口径**：SciFact 的相关单位是论文，QASPER 是人工标注证据段落；Recall@3 为每题前 3 条结果覆盖的相关单位比例，再对题目取平均。两种任务分开报告，检索召回率不代表答案准确率。
+
+本轮还完成了 100 次真实 Researcher 工具调用问答，以及 BM25、RRF 和不同重排候选预算的对照。混合检索在固定 20 个候选时没有稳定胜过当前方案，生产链路继续使用 Dense20 + Rerank。
+
+QASPER 使用数据集提供的规范正文，属于抽样适配评测，不是完整官方排行榜成绩，也不验证 PDF 解析质量。答案审阅仍发现术语理解、数值单位和引用范围问题，详见[完整实测报告](docs/public_rag_evaluation_results.md)与[冻结方案](docs/public_rag_evaluation_plan.md)。
+
+## 快速开始
+
+以下命令在 **Windows PowerShell** 中执行。
+
+### 1. 准备环境
+
+- Python **3.11+**，本轮实测环境为 Python 3.12。
+- 支持 **Chat Completions + Tool Calling** 的模型服务。
+- Embedding 和 Rerank 服务；当前重排实现要求 `/reranks` 兼容接口。
+- 已启动的 Milvus。默认连接 `http://localhost:19530`；已联调服务端 3.0.7、PyMilvus 3.0.4。Milvus 服务需要单独部署，Attu 可作为管理界面。
 
 ```powershell
+git clone https://github.com/zmq2783764729-crypto/tech-scout.git
+cd tech-scout
+
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev,pdf]"
+Copy-Item .env.example .env
+```
+
+`Copy-Item` 用于首次创建配置；已有 `.env` 时直接编辑，保留自己的凭据。
+
+### 2. 配置模型与知识库
+
+打开 `.env`，填写以下必需配置。完整模板见 [`.env.example`](.env.example)。
+
+```dotenv
+# 默认对话模型，需要支持 Tool Calling
+LLM_BASE_URL=https://your-provider.example/v1
+LLM_API_KEY=your-api-key
+LLM_MODEL=your-chat-model
+
+# Embedding 服务
+EMBEDDING_BASE_URL=https://your-provider.example/v1
+EMBEDDING_API_KEY=your-embedding-key
+EMBEDDING_MODEL=your-embedding-model
+
+# Rerank 服务，BASE_URL 按供应商接口填写
+RERANK_BASE_URL=https://your-provider.example/v1
+RERANK_API_KEY=your-rerank-key
+RERANK_MODEL=your-rerank-model
+
+# Milvus 与文本分块
+MILVUS_URI=http://localhost:19530
+MILVUS_TOKEN=
+MILVUS_COLLECTION=tech_docs_v1
+CHUNKING_STRATEGY=recursive
+```
+
+角色配置留空时继承默认 `LLM_*`；也可按需填写 `PLANNER_*`、`RESEARCHER_*`、`REVIEWER_*`、`WRITER_*` 和 `DIRECT_*` 的 `MODEL`、`BASE_URL`、`API_KEY`。修改配置后重启服务。更换 Embedding 模型时需使用新集合重新入库。
+
+### 3. 启动网页
+
+```powershell
 .\.venv\Scripts\python.exe -m uvicorn backend.main:app --reload
 ```
 
-如果当前工作区已经存在 `.venv`，可以直接使用它。
+| 入口 | 地址 |
+| --- | --- |
+| 项目页面 | <http://127.0.0.1:8000/> |
+| Swagger API 文档 | <http://127.0.0.1:8000/docs> |
+| 健康检查 | <http://127.0.0.1:8000/health> |
 
-- 前端页面：`http://127.0.0.1:8000/`
-- 健康检查：`http://127.0.0.1:8000/health`
-- 接口文档：`http://127.0.0.1:8000/docs`
-- 研究入口：`POST /api/research`
+### 4. 导入资料并提问
 
-模型配置：根目录 `.env` 支持 `PLANNER_MODEL`、`RESEARCHER_MODEL`、`REVIEWER_MODEL`、`WRITER_MODEL`，通用回答节点使用 `DIRECT_MODEL`，留空时继承 `LLM_MODEL`。各角色还可单独填写同前缀的 `BASE_URL` 和 `API_KEY`，跨服务使用不同凭据。完整配置见 [.env.example](.env.example)。模型必须支持 **Chat Completions 的 Tool Calling**；本项目没有实现 Responses 专用模型的适配。`ROLE_REASONING_EFFORT` 为可选参数，不支持时设为空。修改配置后重启后端。
+1. 打开页面，点击 **本地知识库 → 管理 / 导入**。
+2. 选择文字版 PDF、UTF-8 TXT 或 Markdown，等待导入完成；也可在 **联网搜索论文** 中按英文主题词或 arXiv ID 搜索后导入。
+3. 提出问题，选择 **自动判断 / 通用回答 / 快速 RAG / 深入研究**。
+4. 如需 Researcher 自主补充论文，勾选 **允许 Agent 联网搜索和导入 arXiv 论文**。
+5. 查看研究报告、原文引用、资料缺口与工具调用记录，或下载 Markdown。
 
-请求示例：
+PDF 单文件上限 20 MiB，TXT / Markdown 为 2 MiB。网页默认不开启 OCR，首次 PDF 解析可能需要下载模型。相同文件名与内容会跳过成功的重复导入；同名内容不同返回冲突。导入目前采用追加方式。
 
-```json
+## API 示例
+
+```http
+POST /api/research
+Content-Type: application/json
+
 {
-  "question": "比较 FastAPI 与 Django 在个人 API 项目中的取舍",
+  "question": "根据知识库，比较 RAG-Sequence 与 RAG-Token 的区别，并给出原文依据。",
   "knowledge_base_id": "default",
-  "use_web": false,
   "mode": "auto",
+  "use_web": false,
   "max_subtasks": 3,
   "max_review_rounds": 1
 }
 ```
 
-在页面选择“自动判断 / 通用回答 / 快速 RAG / 深入研究”。自动模式由 Planner 判断：日常聊天和一般知识走 `direct`，基于本地资料的问题走 RAG，复杂研究使用四个 Agent，缺少必要条件时返回澄清问题。结果显示所选路线、路由理由、实际工具调用记录和运行提示。子任务和补查轮次用于深入研究。
+`mode` 支持 `auto`、`direct`、`rag`、`research`。响应包含报告正文、实际路线与理由、证据、资料缺口、运行提示及工具调用记录。`max_subtasks` 和 `max_review_rounds` 用于深入研究。
 
-通用回答不连接 Milvus，也不调用论文工具。“现在几点了”使用真实时间工具，默认显示北京时间（UTC+08:00）；“你好”等短消息可以直接提交。天气查询缺少城市时先追问，当前尚无天气接口，已明确城市时会说明无法实时查询，不生成虚构天气。手动选择通用回答会跳过 Planner，支持独立配置 `DIRECT_MODEL / DIRECT_BASE_URL / DIRECT_API_KEY`。
+| 接口 | 功能 |
+| --- | --- |
+| `POST /api/research` | 执行问答或研究任务 |
+| `GET /api/knowledge/documents` | 查看本地文件、导入记录和大小限制 |
+| `POST /api/knowledge/import?filename=...` | 以原始文件内容为请求体导入资料 |
+| `GET /api/knowledge/papers/search?query=...&limit=5` | 搜索 arXiv 论文 |
+| `POST /api/knowledge/papers/import` | 以 `{"paper_id":"2005.11401v4"}` 导入指定论文 |
 
-勾选“允许 Agent 联网搜索和导入 arXiv 论文”，Researcher 可按需搜索、选择论文、导入，再检索全文；不会固定下载首篇。整个研究请求最多尝试导入 1 篇，已有资料足够时可以不联网。希望自行挑选时，打开“本地知识库 → 联网搜索论文”，输入英文主题词或 arXiv ID，查看摘要后点击“下载并导入知识库”。无需新增搜索 API Key，仍需要现有 Embedding 服务和 Milvus。联网失败会提示并继续使用已有资料，不代表已取得新论文。
+## 项目结构
 
-点击页面的“本地知识库”，可一次选择多个文件：文字版论文 `.pdf` 每个最多 20 MiB，UTF-8 编码的 `.txt` / `.md` 每个最多 2 MiB。页面逐个上传，通过已有 RAG 完成解析、分块、向量化和 Milvus 写入，并显示已等待时间、文本块数量与导入结果。PDF 保留章节和原始页码，后续研究报告可据此引用。导入会调用配置的 Embedding 服务，请先启动 Milvus。
-
-网页当前适合可选中文字的论文 PDF，使用已有 Docling 结构解析，默认不开启 OCR。第一次解析可能需要下载模型，PDF 导入耗时较长，请保持页面打开。`pdf` 安装选项提供解析依赖，已安装这些依赖的环境可以直接使用。
-
-原文件保存到 `data/raw/`，导入记录保存在 `data/index/knowledge_imports.json`。相同文件名和内容会跳过已成功的重复导入；同名但内容不同会返回冲突，避免覆盖原文件及混入旧文本块。本版本为追加导入，不提供替换或删除。既有本地文件没有此页面的导入记录时显示“未登记”，不代表它未被手动写入过 Milvus。
-
-知识库接口：`GET /api/knowledge/documents` 查看列表及文本、PDF 各自的大小限制，`POST /api/knowledge/import?filename=...` 以原始文件内容作为请求体导入，PDF 直接传入二进制内容。
-
-基于知识库的研究需要配置根目录 `.env`、启动 Milvus，并预先导入资料；通用回答和澄清不依赖 Milvus。当前仅支持默认的本地知识库。页面的“服务可用”表示后端可访问，不代表模型和知识库已完成检查。请求期间显示真实等待时间，完成后一次性返回报告。
-
-论文接口：`GET /api/knowledge/papers/search?query=2005.11401&limit=5`；`POST /api/knowledge/papers/import` 的 JSON 请求体为 `{"paper_id":"2005.11401v4"}`。按论文版本去重，保留作者、标题和原文链接；PDF 保存到 `data/raw/arxiv-<ID>.pdf`，使用已有 Docling → 分块 → Embedding → Milvus 流程。每次检索最多 5 篇，单篇 PDF 最多 20 MiB；遵守 arXiv 请求间隔，下载只允许官方 PDF 地址。
-
-## 论文 RAG 评测
-
-新一轮[公开数据实测](docs/public_rag_evaluation_results.md)已完成，覆盖5,183篇摘要与87篇NLP论文正文。SciFact的Dense20重排Recall@3为78.99%，QASPER抽样有答案题的段落证据Recall@3为62.23%；两种任务单位不同，不能混算。BM25/RRF混合检索目前只用于评测实验，生产仍沿用Dense20加重排。详见[方案](docs/public_rag_evaluation_plan.md)、[执行入口](evals/public_run.py)和[面试解释](docs/rag_recall_interview.md)。
-
-[首轮论文实测](docs/rag_evaluation_results.md)已完成 24 题 A/B/C 对照。验收组 13 道有答案题中 12 道完整正确，3 道缺失题均正确处理；这些语义成绩由助手对照证据核对，未经过独立人工复核。表格错配、证据外推和题库冲突均保留在报告中。
-
-本轮原始数据位于 `data/eval/paper-rag-v1/`。重新生成报告不会调用模型：
-
-```powershell
-.\.venv\Scripts\python.exe -m evals.paper_run --report data/eval/paper-rag-v1
+```text
+tech-scout/
+├── agent/
+│   ├── planner/          # 意图判断、路线选择与研究规划
+│   ├── researcher/       # 自主工具调用、证据检索与研究发现
+│   ├── reviewer/         # 证据审查与补查建议
+│   ├── writer/           # 组织带引用的最终报告
+│   ├── rag/              # 加载、分块、向量化、存储、检索、重排
+│   ├── tools/            # 通用与专用工具、统一注册和权限
+│   ├── direct.py         # 通用回答节点
+│   ├── llm.py            # 角色模型配置与有限工具调用循环
+│   ├── schemas.py        # Agent 交接与引用的数据结构
+│   └── orchestrator.py   # LangGraph 编排与请求级上下文
+├── backend/              # FastAPI、知识库及论文接口
+│   └── static/           # 无需构建的 HTML / CSS / JavaScript 页面
+├── evals/                # 题库、公开数据评测与结果汇总
+├── tests/                # 工具、路由、RAG、导入和 API 测试
+├── docs/                 # 设计、实现说明与评测报告
+├── data/                 # 本地原文件、索引记录与评测缓存
+├── .env.example          # 环境变量模板
+└── pyproject.toml        # Python 依赖与可选安装项
 ```
 
-新一轮执行和评分口径见[评测方案](docs/rag_evaluation_plan.md)，使用新目录保留各次结果。下面的旧入口继续用于虚构平台资料，不能与论文结果混算。
+实际 `.env`、本地论文、向量数据与评测运行缓存由 Git 忽略。原文件位于 `data/raw/`，解析与导入记录位于 `data/index/`，评测原始记录位于 `data/eval/`。
 
-## 比较快速 RAG 和多 Agent
+## 测试与评测
 
-[评测题库](evals/cases.jsonl)围绕虚构的“松果报表平台”设计。7 份[配套资料](evals/corpus/)覆盖报表提交、故障恢复、限流和版本迁移等场景。8 道调试题用于观察改动，另外 16 道留作验收。标注使用文件名和原文片段，更换分块方式后仍能对比。
-
-在项目根目录运行。第一条命令只校验数据，后面三条会使用配置的模型服务和 Milvus，可能产生 API 费用。
+补齐测试与评测依赖后运行回归测试，使用模拟服务，不调用真实模型 API：
 
 ```powershell
-.\.venv\Scripts\python.exe -m evals.run
-.\.venv\Scripts\python.exe -m evals.run --mode retrieve --split dev
-.\.venv\Scripts\python.exe -m evals.run --mode compare --split dev
-.\.venv\Scripts\python.exe -m evals.run --mode agents --case C02 C03
-```
-
-- `retrieve` 只查向量库，按每题前 3 个结果检查召回。首次运行会向独立的 `tech_scout_eval_*` 集合写入评测向量。后续按资料、分块和模型配置复用集合。
-- `compare` 用相同资料分别执行 `rag`（单个 Researcher 自主检索与回答）和 `agents`（最多 3 个子任务、1 轮补查）。也可以单独指定一条路线。用 `--split test` 运行验收题，`--case` 指定题号时优先于分组。
-- 每次执行在 `data/eval/<时间戳>/` 下保存配置、逐题结果和 `report.md`。调用失败会保留已完成的结果并返回非零退出码。用 `python -m evals.run --report <results.jsonl 的路径>` 可以离线重新汇总。
-
-报告分开统计召回和正文引用覆盖率，多次检索取并集。同题对照只比较两边都成功的题目，排除建库开销。另行对照资料缺口标注和报告状态。判断结论是否有原文支持时，还要核对回答中的数字、适用条件和引用上下文。
-
-### 首轮调试结果
-
-以下为历史版本结果。当前快速 RAG 已改为模型自主工具调用与结构化引用校验，多 Agent 评测固定使用深入研究模式；本轮尚未重新跑完整质量评测，不能把历史数值当作当前效果。
-
-2026-12-12 在 Agent 版本 `81a1157` 上实测，使用 `deepseek-flash` 和 `text-embedding-v4`。7 份资料按 600 字符切分，相邻块重叠 100 字符，共 14 块。普通 RAG 返回了 8 份回答，多 Agent 返回了 6 份报告。下表只统计两边都完成的 F01、F02、F03、C01、M01、V01。
-
-| 路线 | 标注片段召回 | 检索次数 | LLM 调用次数 | LLM Token 总量 | 单题中位耗时 |
-| --- | --- | --- | --- | --- | --- |
-| 普通 RAG | 9/9 | 6 | 6 | 9,208 | 2.35 秒 |
-| 多 Agent | 9/9 | 108 | 60 | 295,593 | 19.50 秒 |
-
-M01 的资料只提供文件保留天数，两条路线都指出缺少计费标准。其余 5 道题的资料足以回答原问题，多 Agent 仍给出了证据不足状态。例如 F01 只问进度查询接口，研究计划又加入了鉴权和超时要求。C02 和 C03 在多 Agent 路线失败，单独复测时都触发了 Researcher 的引用 ID 校验。以上是小规模调试集的单次记录，验收集尚未运行。
-
-## 检查
-
-```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,pdf,eval]"
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-接口测试使用模拟研究服务，不会调用真实模型或 Milvus。
+公开数据评测入口如下，缓存缺失时会下载数据、调用真实模型并建立独立 Milvus 集合，可能产生 API 费用：
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[eval]"
+.\.venv\Scripts\python.exe -m evals.public_data
+.\.venv\Scripts\python.exe -m evals.public_run --stage all
+.\.venv\Scripts\python.exe -m evals.public_report
+```
+
+模型、语料或执行逻辑发生变化时，使用新的评测版本目录，例如先设置 `$env:TECH_SCOUT_PUBLIC_EVAL_RUN = "public-rag-v2"`。离线汇总默认读取本地运行记录；从 GitHub 新克隆的仓库需先完成实际评测才能生成汇总。
+
+## 文档
+
+- [项目设计](docs/project_design.md)
+- [RAG 实现说明](docs/rag_implementation.md)
+- [路由、角色模型与工具调用](docs/routing_and_papers.md)
+- [公开数据评测方案](docs/public_rag_evaluation_plan.md)
+- [公开数据评测结果与失败案例](docs/public_rag_evaluation_results.md)
+- [首轮单篇论文评测](docs/rag_evaluation_results.md)
+- [开发说明与历史评测记录](docs/development_notes.md)
+
+## 当前范围
+
+项目面向个人本地研究，当前支持默认知识库、arXiv 论文来源和追加式资料导入。网页请求完成后一次性返回结果，暂未实现流式输出、多用户鉴权、多租户知识库和跨会话持久记忆。
+
+论文版面、表格及公式解析仍可能影响证据完整性，引用合法也不保证结论完全正确。完整四角色协作收益、中文检索及生产并发能力仍需分别评测。后续优先完善表格与数值证据处理、答案支持度核对，以及相同预算下的单 Agent / 多 Agent 对照。
