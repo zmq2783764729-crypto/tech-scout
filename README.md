@@ -156,7 +156,10 @@ CHUNKING_STRATEGY=recursive
 
 ### 3. 启动网页
 
+首次启动或升级后先执行数据库迁移。网页默认使用本机 SQLite 保存会话，文件在 `data/history/chat.sqlite3`。可在迁移前设置 `TECH_SCOUT_DATABASE_URL` 连接 PostgreSQL。切换数据库不会自动复制已有记录。
+
 ```powershell
+.\.venv\Scripts\python.exe -m alembic upgrade head
 .\.venv\Scripts\python.exe -m uvicorn backend.main:app --reload
 ```
 
@@ -177,6 +180,8 @@ CHUNKING_STRATEGY=recursive
 PDF 单文件上限 20 MiB，TXT / Markdown 为 2 MiB。网页默认不开启 OCR，首次 PDF 解析可能需要下载模型。相同文件名与内容会跳过成功的重复导入；同名内容不同返回冲突。导入目前采用追加方式。
 
 ## API 示例
+
+网页通过 `POST /api/conversations/turns` 保存本轮问答，追加时传入查询参数 `conversation_id`。响应头 `X-Conversation-Id` 返回会话 ID。用同一浏览器的 Cookie 调用 `GET /api/conversations` 查看目录，调用 `GET /api/conversations/{id}` 查看各轮报告。当前仅供本地使用，清除 Cookie 后将无法从网页找回该浏览器的记录。历史用于回看，模型暂未自动读取上文。下方原接口仍可用于不保存历史的单次问答。
 
 ```http
 POST /api/research
@@ -251,6 +256,7 @@ tech-scout/
 
 ## 文档
 
+- [项目进度与上线路线图](docs/project_roadmap.md)
 - [项目设计](docs/project_design.md)
 - [RAG 实现说明](docs/rag_implementation.md)
 - [路由、角色模型与工具调用](docs/routing_and_papers.md)

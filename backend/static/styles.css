@@ -35,6 +35,10 @@ h1 { margin: 0; font-size: clamp(26px, 3vw, 34px); line-height: 1.35; letter-spa
 h2 { margin: 0; font-size: 18px; font-weight: 650; }
 .panel-heading p { margin: 5px 0 26px; color: var(--muted); font-size: 14px; }
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.history-heading { display: flex; align-items: center; justify-content: space-between; margin: 12px 0 6px; }
+.history-heading label { margin: 0; }
+#turn-list { margin-top: 8px; }
+#history-fields select { text-overflow: ellipsis; }
 label { display: block; margin-bottom: 9px; font-size: 14px; font-weight: 600; }
 textarea { width: 100%; min-height: 168px; resize: vertical; padding: 14px; background: #fafbfe; color: var(--ink); border: 1px solid #dbe2ed; border-radius: 10px; outline: none; font-size: 16px; line-height: 1.8; transition: border-color .15s, box-shadow .15s; }
 textarea::placeholder { color: #919aaa; }

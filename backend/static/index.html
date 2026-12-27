@@ -32,7 +32,13 @@
 
     <div class="workspace-grid">
       <section class="panel question-panel" aria-labelledby="form-title">
-        <div class="panel-heading"><h2 id="form-title">开始一次研究</h2><p>提出问题，交给研究助手。</p></div>
+        <div class="panel-heading"><h2 id="form-title">开始一次研究</h2></div>
+        <fieldset id="history-fields" disabled>
+          <div class="history-heading"><label for="chat-list">历史会话</label><button type="button" class="text-button" id="new-chat">＋ 新建会话</button></div>
+          <select id="chat-list"><option value="">新会话</option></select>
+          <select id="turn-list" aria-label="查看本会话的历史问答" hidden></select>
+          <p class="settings-hint" id="history-note" role="status">正在读取历史会话…</p>
+        </fieldset>
         <form id="research-form">
           <fieldset id="form-fields">
             <label for="question">你想研究什么？</label>

@@ -3,6 +3,11 @@ const form = byId("research-form");
 const question = byId("question");
 let currentReport = null;
 let busy = false;
+let historyReady = false;
+const chats = byId("chat-list");
+const turns = byId("turn-list");
+const historyNote = byId("history-note");
+let savedTurns = [];
 let timer;
 let noticeTimer;
 
@@ -27,6 +32,7 @@ function setStatus(text, className = "") {
 
 function setBusy(value) {
   busy = value;
+  byId("history-fields").disabled = value || !historyReady;
   byId("form-fields").disabled = value;
   byId("knowledge-button").disabled = value;
   byId("button-spinner").hidden = !value;
@@ -164,6 +170,57 @@ document.querySelectorAll("[data-example]").forEach((button) => {
   });
 });
 
+async function loadHistory(id, refreshList = false) {
+  byId("history-fields").disabled = true;
+  byId("form-fields").disabled = true;
+  try {
+    if (refreshList) {
+      const response = await fetch("/api/conversations");
+      if (!response.ok) throw new Error();
+      const items = await response.json();
+      chats.replaceChildren(new Option("新会话", ""), ...items.map(c => new Option(c.title, c.id)));
+    }
+    chats.value = id;
+    savedTurns = [];
+    if (chats.value) {
+      const response = await fetch("/api/conversations/" + chats.value);
+      if (!response.ok) throw new Error();
+      savedTurns = await response.json();
+    } else {
+      chats.value = "";
+    }
+    turns.replaceChildren(...savedTurns.map((t, i) => new Option(`${i + 1}. ${t.question}`, i)));
+    turns.hidden = !savedTurns.length;
+    turns.selectedIndex = savedTurns.length - 1;
+    if (savedTurns.length) renderReport(savedTurns.at(-1).report);
+    else {
+      currentReport = null;
+      byId("report-title").textContent = "研究报告";
+    }
+    sessionStorage.setItem("techscout.chat", chats.value);
+    historyReady = true;
+    historyNote.textContent = "问答保存在本机，按浏览器区分。提问时请写明研究对象，暂不自动关联上文。";
+  } catch {
+    historyReady = false;
+    historyNote.textContent = "历史记录暂不可用。当前仍可提问，新回答请自行下载。";
+  } finally {
+    setBusy(false);
+  }
+}
+
+byId("new-chat").addEventListener("click", () => {
+  loadHistory("");
+  question.value = "";
+  question.dispatchEvent(new Event("input"));
+  question.focus();
+});
+chats.addEventListener("change", () => loadHistory(chats.value));
+turns.addEventListener("change", () => {
+  renderReport(savedTurns[turns.selectedIndex].report);
+  setBusy(false);
+});
+loadHistory(sessionStorage.getItem("techscout.chat") || "", true);
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (busy) return;
@@ -176,7 +233,8 @@ form.addEventListener("submit", async (event) => {
   byId("form-error").hidden = true;
   setBusy(true);
   try {
-    const response = await fetch("/api/research", {
+    const query = chats.value ? "?conversation_id=" + encodeURIComponent(chats.value) : "";
+    const response = await fetch(historyReady ? "/api/conversations/turns" + query : "/api/research", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question: text, mode: byId("research-mode").value, use_web: byId("use-web").checked, max_subtasks: Number(byId("max-subtasks").value), max_review_rounds: Number(byId("max-rounds").value) }),
@@ -191,6 +249,16 @@ form.addEventListener("submit", async (event) => {
       throw new Error("收到的报告格式不完整，请重试。");
     }
     renderReport(data);
+    const id = response.headers.get("X-Conversation-Id");
+    if (id) {
+      if (!chats.value) chats.add(new Option(text.slice(0, 80), id), 1);
+      chats.value = id;
+      savedTurns.push({ question: text, report: data });
+      turns.add(new Option(`${savedTurns.length}. ${text}`, savedTurns.length - 1));
+      turns.hidden = false;
+      turns.selectedIndex = savedTurns.length - 1;
+      sessionStorage.setItem("techscout.chat", id);
+    }
     if (window.innerWidth <= 740) byId("report-panel").scrollIntoView({ block: "start" });
   } catch (error) {
     byId("form-error").textContent = error instanceof TypeError ? "无法连接服务，请确认后端正在运行。" : error.message;

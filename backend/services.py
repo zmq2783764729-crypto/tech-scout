@@ -1,6 +1,6 @@
 from agent.orchestrator import run_research
 from agent.schemas import ResearchReport, ResearchRequest
-from backend.papers import import_by_id
+from backend.router.papers import import_by_id
 
 
 class ResearchService:

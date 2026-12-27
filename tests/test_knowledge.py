@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 import httpx
 
-from backend import knowledge
+from backend.router import knowledge
 from backend.main import create_app
 
 

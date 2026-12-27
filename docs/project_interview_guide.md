@@ -406,7 +406,7 @@ Milvus 写入使用 chunk_id 作为主键执行 upsert，支持重复写入相�
 | 重排结果如何映射回原证据 | [agent/rag/reranking/reranker.py](../agent/rag/reranking/reranker.py) |
 | 程序审核与模型审核 | [agent/reviewer/agent.py](../agent/reviewer/agent.py) |
 | 报告引用如何拼接 | [agent/writer/agent.py](../agent/writer/agent.py) |
-| 文件校验、重复导入和导入记录 | [backend/knowledge.py](../backend/knowledge.py) |
+| 文件校验、重复导入和导入记录 | [backend/router/knowledge.py](../backend/router/knowledge.py) |
 | 模型用量和执行过程如何记录 | [evals/measure.py](../evals/measure.py) |
 | 评测指标怎么算 | [evals/report.py](../evals/report.py) |
 | 题目与原文标注 | [evals/cases.jsonl](../evals/cases.jsonl) |

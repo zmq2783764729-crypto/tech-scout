@@ -1,0 +1,35 @@
+services:
+  postgres:
+    # 使用 PostgreSQL 17 官方镜像
+    image: postgres:17
+
+    # 容器名称
+    container_name: tech-scout-postgres
+
+    # Docker 重启后自动启动，手动停止的情况除外
+    restart: unless-stopped
+
+    # 从 .env 文件中读取数据库配置
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+
+    # 端口映射：宿主机端口 -> 容器内部端口
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT}:5432"
+
+    # 数据持久化
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    # 检查数据库是否已经可以接受连接
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+# 声明 Docker 数据卷
+volumes:
+  postgres_data:

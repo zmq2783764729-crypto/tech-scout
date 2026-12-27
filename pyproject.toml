@@ -8,6 +8,11 @@ version = "0.1.0"
 description = "个人技术研究助手：最小后端与待实现的多 Agent / RAG 接口"
 requires-python = ">=3.11"
 dependencies = [
+    "sqlalchemy>=2.0,<3",
+    "alembic>=1.13,<2",
+    "psycopg[binary]>=3.1,<4",
+    "langchain-text-splitters>=0.3,<2",
+    "numpy>=1.26,<3",
     "fastapi>=0.115,<1",
     "pydantic>=2.9,<3",
     "uvicorn>=0.30,<1",
@@ -16,6 +21,8 @@ dependencies = [
     "pymilvus==3.0.4",
     "langgraph==1.3.1",
     "httpx>=0.27,<1",
+    "pwdlib[argon2]>=0.2,<1",
+    "PyJWT>=2.10,<3",
 ]
 
 [project.optional-dependencies]

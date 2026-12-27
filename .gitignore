@@ -13,3 +13,4 @@ data/index/*
 data/reports/*
 !data/reports/.gitkeep
 data/eval/
+data/history/

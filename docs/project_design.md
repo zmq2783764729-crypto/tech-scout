@@ -61,7 +61,7 @@ Mult_Agent/
 │   └── project_design.md         # 本设计文档
 ├── backend/                      # 后端简单骨架
 │   ├── main.py                   # FastAPI 应用入口
-│   ├── api.py                    # 健康检查、研究接口
+│   ├── router/                   # 研究、认证、会话、知识库与论文接口
 │   └── services.py               # 调用 Agent 的连接层
 ├── agent/                        # Agent 与共享 RAG
 │   ├── schemas.py                # 跨 Agent 数据协议

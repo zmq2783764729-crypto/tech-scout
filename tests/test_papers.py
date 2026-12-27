@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import httpx
 
 from agent.tools import papers
-from backend import knowledge
+from backend.router import knowledge
 from backend.main import create_app
 
 FEED = b'''<feed xmlns="http://www.w3.org/2005/Atom"><entry>
@@ -97,8 +97,8 @@ class PaperImportTests(unittest.IsolatedAsyncioTestCase):
             patch.object(knowledge, "RAW_ROOT", root / "raw"),
             patch.object(knowledge, "MANIFEST_PATH", root / "index/imports.json"),
             patch.object(knowledge, "ingest_document", self.ingest),
-            patch("backend.papers.download_pdf", self.download),
-            patch("backend.papers.search_papers", self.search),
+            patch("backend.router.papers.download_pdf", self.download),
+            patch("backend.router.papers.search_papers", self.search),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
