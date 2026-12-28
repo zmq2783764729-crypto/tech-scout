@@ -156,7 +156,7 @@ CHUNKING_STRATEGY=recursive
 
 ### 3. 启动网页
 
-首次启动或升级后先执行数据库迁移。网页默认使用本机 SQLite 保存会话，文件在 `data/history/chat.sqlite3`。可在迁移前设置 `TECH_SCOUT_DATABASE_URL` 连接 PostgreSQL。切换数据库不会自动复制已有记录。
+先在 `.env` 中配置 PostgreSQL 连接 `TECH_SCOUT_DATABASE_URL` 和独立的 `JWT_SECRET_KEY`。首次启动或升级后先执行数据库迁移。旧公共库和浏览器会话保留在原处，不会自动归属于某个账号。需要使用的旧文件请在确认归属后重新导入。
 
 ```powershell
 .\.venv\Scripts\python.exe -m alembic upgrade head
@@ -171,20 +171,27 @@ CHUNKING_STRATEGY=recursive
 
 ### 4. 导入资料并提问
 
-1. 打开页面，点击 **本地知识库 → 管理 / 导入**。
+1. 打开页面，注册并登录，点击 **私人知识库 → 管理 / 导入**。
 2. 选择文字版 PDF、UTF-8 TXT 或 Markdown，等待导入完成；也可在 **联网搜索论文** 中按英文主题词或 arXiv ID 搜索后导入。
 3. 提出问题，选择 **自动判断 / 通用回答 / 快速 RAG / 深入研究**。
-4. 如需 Researcher 自主补充论文，勾选 **允许 Agent 联网搜索和导入 arXiv 论文**。
+4. 如需 Researcher 自主补充论文，勾选 **允许联网搜索并导入 arXiv 论文**。
 5. 查看研究报告、原文引用、资料缺口与工具调用记录，或下载 Markdown。
 
 PDF 单文件上限 20 MiB，TXT / Markdown 为 2 MiB。网页默认不开启 OCR，首次 PDF 解析可能需要下载模型。相同文件名与内容会跳过成功的重复导入；同名内容不同返回冲突。导入目前采用追加方式。
 
+命令行和网页使用相同的上传接口。先启动本机 8000 端口上的 FastAPI 服务，再执行以下命令并按提示输入 TechScout 用户名与密码。可选 `--strategy recursive|markdown|semantic` 或 PDF 的 `--ocr`。
+
+```powershell
+.\.venv\Scripts\python.exe -m agent.rag.pipeline "D:\papers\example.pdf"
+```
+
 ## API 示例
 
-网页通过 `POST /api/conversations/turns` 保存本轮问答，追加时传入查询参数 `conversation_id`。响应头 `X-Conversation-Id` 返回会话 ID。用同一浏览器的 Cookie 调用 `GET /api/conversations` 查看目录，调用 `GET /api/conversations/{id}` 查看各轮报告。当前仅供本地使用，清除 Cookie 后将无法从网页找回该浏览器的记录。历史用于回看，模型暂未自动读取上文。下方原接口仍可用于不保存历史的单次问答。
+向 `POST /api/auth/login` 提交包含 `username` 和 `password` 的 JSON 获取 `access_token`。后续请求携带 `Authorization: Bearer <access_token>`。先向 `POST /api/chats` 发送 `{}`，再将返回的 `id` 填入下方路径。用户身份由后端验证，客户端无需提交用户 ID。
 
 ```http
-POST /api/research
+POST /api/chats/{conversation_id}/research
+Authorization: Bearer <access_token>
 Content-Type: application/json
 
 {
@@ -201,11 +208,13 @@ Content-Type: application/json
 
 | 接口 | 功能 |
 | --- | --- |
-| `POST /api/research` | 执行问答或研究任务 |
-| `GET /api/knowledge/documents` | 查看本地文件、导入记录和大小限制 |
-| `POST /api/knowledge/import?filename=...` | 以原始文件内容为请求体导入资料 |
+| `GET /api/chats` | 列出当前账号的会话 |
+| `GET /api/chats/{conversation_id}/messages` | 读取历史消息正文 |
+| `POST /api/chats/{conversation_id}/research` | 在指定会话内研究并保存问答 |
+| `GET /api/knowledge/me/documents` | 查看私人文档、导入记录和大小限制 |
+| `POST /api/knowledge/me/import?filename=...` | 以原始文件内容为请求体导入资料 |
 | `GET /api/knowledge/papers/search?query=...&limit=5` | 搜索 arXiv 论文 |
-| `POST /api/knowledge/papers/import` | 以 `{"paper_id":"2005.11401v4"}` 导入指定论文 |
+| `POST /api/knowledge/papers/me/import` | 以 `{"paper_id":"2005.11401v4"}` 导入指定论文 |
 
 ## 项目结构
 
@@ -267,6 +276,6 @@ tech-scout/
 
 ## 当前范围
 
-项目面向个人本地研究，当前支持默认知识库、arXiv 论文来源和追加式资料导入。网页请求完成后一次性返回结果，暂未实现流式输出、多用户鉴权、多租户知识库和跨会话持久记忆。
+项目支持账号登录、私人知识库、会话摘要和跨会话偏好。文件保存在 `data/raw/<user_id>/`，导入记录保存在 PostgreSQL，向量写入 `tech_private_v1` 并按用户过滤。`MILVUS_COLLECTION` 指向旧集合，仅供离线评测读取。资料导入采用追加方式，研究报告暂不支持流式输出。
 
 论文版面、表格及公式解析仍可能影响证据完整性，引用合法也不保证结论完全正确。完整四角色协作收益、中文检索及生产并发能力仍需分别评测。后续优先完善表格与数值证据处理、答案支持度核对，以及相同预算下的单 Agent / 多 Agent 对照。

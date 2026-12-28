@@ -322,7 +322,7 @@ async def retrieve(query: str, top_k: int = 5) -> list[Evidence]: ...
 | 接口 | 当前行为 |
 | --- | --- |
 | GET /health | 返回服务存活状态 |
-| POST /api/research | 校验请求，调用 ResearchService → run_research |
+| POST /api/chats/{conversation_id}/research | 验证登录和会话归属，调用 ResearchService → run_research |
 
 `run_research` 还未实现，因此目前研究接口返回 HTTP 501，错误码 `AGENT_NOT_IMPLEMENTED`。这表示骨架已接通，真实业务尚待编写。
 

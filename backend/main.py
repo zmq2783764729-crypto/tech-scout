@@ -3,6 +3,8 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.responses import Response
+from starlette.types import Scope
 
 from backend.router.api import router
 from backend.router.auth import router as auth_router
@@ -14,6 +16,15 @@ from backend.core.exceptions import register_exception_handlers
 
 
 STATIC_DIRECTORY = Path(__file__).resolve().parent / "static"
+
+
+class FrontendFiles(StaticFiles):
+    """每次使用前先校验版本，未修改的资源仍可通过 304 复用。"""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 def create_app() -> FastAPI:
@@ -31,11 +42,11 @@ def create_app() -> FastAPI:
     app.include_router(preference_router)
 
     # 挂载前端静态资源
-    app.mount("/static", StaticFiles(directory=STATIC_DIRECTORY), name="static")
+    app.mount("/static", FrontendFiles(directory=STATIC_DIRECTORY), name="static")
 
     @app.get("/", include_in_schema=False)
     async def index() -> FileResponse:
-        return FileResponse(STATIC_DIRECTORY / "index.html")
+        return FileResponse(STATIC_DIRECTORY / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app
 

@@ -35,6 +35,19 @@ class BackendTests(PrivateApiCase):
                 self.assertEqual(asset.status_code, 200)
                 self.assertTrue(asset.content)
 
+    async def test_frontend_revalidates_cached_assets(self):
+        home = await self.client.get("/")
+        self.assertEqual(home.headers["cache-control"], "no-cache")
+        for filename in ("styles.css", "app.js", "knowledge.js"):
+            self.assertIn(f"/static/{filename}?v=2", home.text)
+        for filename in ("app.js?v=2", "api.js", "login.html", "styles.css?v=2"):
+            path = "/static/" + filename
+            asset = await self.client.get(path)
+            self.assertEqual(asset.headers["cache-control"], "no-cache")
+            cached = await self.client.get(path, headers={"If-None-Match": asset.headers["etag"]})
+            self.assertEqual(cached.status_code, 304)
+            self.assertEqual(cached.headers["cache-control"], "no-cache")
+
     async def test_static_route_cannot_expose_private_files(self):
         for path in (
             "/static/.env",

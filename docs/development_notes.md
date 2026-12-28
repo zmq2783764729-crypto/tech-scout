@@ -32,7 +32,7 @@ python -m venv .venv
 - 前端页面：`http://127.0.0.1:8000/`
 - 健康检查：`http://127.0.0.1:8000/health`
 - 接口文档：`http://127.0.0.1:8000/docs`
-- 研究入口：`POST /api/research`
+- 登录后使用 `POST /api/chats` 创建会话，通过 `POST /api/chats/{conversation_id}/research` 发起研究。请求携带 `Authorization: Bearer <access_token>`。
 
 模型配置：根目录 `.env` 支持 `PLANNER_MODEL`、`RESEARCHER_MODEL`、`REVIEWER_MODEL`、`WRITER_MODEL`，通用回答节点使用 `DIRECT_MODEL`，留空时继承 `LLM_MODEL`。各角色还可单独填写同前缀的 `BASE_URL` 和 `API_KEY`，跨服务使用不同凭据。完整配置见 [.env.example](../.env.example)。模型必须支持 **Chat Completions 的 Tool Calling**；本项目没有实现 Responses 专用模型的适配。`ROLE_REASONING_EFFORT` 为可选参数，不支持时设为空。修改配置后重启后端。
 
@@ -53,19 +53,19 @@ python -m venv .venv
 
 通用回答不连接 Milvus，也不调用论文工具。“现在几点了”使用真实时间工具，默认显示北京时间（UTC+08:00）；“你好”等短消息可以直接提交。天气查询缺少城市时先追问，当前尚无天气接口，已明确城市时会说明无法实时查询，不生成虚构天气。手动选择通用回答会跳过 Planner，支持独立配置 `DIRECT_MODEL / DIRECT_BASE_URL / DIRECT_API_KEY`。
 
-勾选“允许 Agent 联网搜索和导入 arXiv 论文”，Researcher 可按需搜索、选择论文、导入，再检索全文；不会固定下载首篇。整个研究请求最多尝试导入 1 篇，已有资料足够时可以不联网。希望自行挑选时，打开“本地知识库 → 联网搜索论文”，输入英文主题词或 arXiv ID，查看摘要后点击“下载并导入知识库”。无需新增搜索 API Key，仍需要现有 Embedding 服务和 Milvus。联网失败会提示并继续使用已有资料，不代表已取得新论文。
+勾选“允许 Agent 联网搜索和导入 arXiv 论文”，Researcher 可按需搜索、选择论文、导入，再检索全文；不会固定下载首篇。整个研究请求最多尝试导入 1 篇，已有资料足够时可以不联网。希望自行挑选时，打开“私人知识库 → 联网搜索论文”，输入英文主题词或 arXiv ID，查看摘要后点击“下载并导入知识库”。无需新增搜索 API Key，仍需要现有 Embedding 服务和 Milvus。联网失败会提示并继续使用已有资料，不代表已取得新论文。
 
-点击页面的“本地知识库”，可一次选择多个文件：文字版论文 `.pdf` 每个最多 20 MiB，UTF-8 编码的 `.txt` / `.md` 每个最多 2 MiB。页面逐个上传，通过已有 RAG 完成解析、分块、向量化和 Milvus 写入，并显示已等待时间、文本块数量与导入结果。PDF 保留章节和原始页码，后续研究报告可据此引用。导入会调用配置的 Embedding 服务，请先启动 Milvus。
+点击页面的“私人知识库”，可一次选择多个文件：文字版论文 `.pdf` 每个最多 20 MiB，UTF-8 编码的 `.txt` / `.md` 每个最多 2 MiB。页面逐个上传，通过已有 RAG 完成解析、分块、向量化和 Milvus 写入，并显示已等待时间、文本块数量与导入结果。PDF 保留章节和原始页码，后续研究报告可据此引用。导入会调用配置的 Embedding 服务，请先启动 Milvus。
 
 网页当前适合可选中文字的论文 PDF，使用已有 Docling 结构解析，默认不开启 OCR。第一次解析可能需要下载模型，PDF 导入耗时较长，请保持页面打开。`pdf` 安装选项提供解析依赖，已安装这些依赖的环境可以直接使用。
 
-原文件保存到 `data/raw/`，导入记录保存在 `data/index/knowledge_imports.json`。相同文件名和内容会跳过已成功的重复导入；同名但内容不同会返回冲突，避免覆盖原文件及混入旧文本块。本版本为追加导入，不提供替换或删除。既有本地文件没有此页面的导入记录时显示“未登记”，不代表它未被手动写入过 Milvus。
+原文件按账号保存在 `data/raw/<user_id>/`，导入记录保存在 PostgreSQL 的 `documents` 表。同一账号重复导入相同文件会跳过，同名内容不同会返回冲突。旧公共库文件不会自动归入任何账号。
 
-知识库接口：`GET /api/knowledge/documents` 查看列表及文本、PDF 各自的大小限制，`POST /api/knowledge/import?filename=...` 以原始文件内容作为请求体导入，PDF 直接传入二进制内容。
+知识库接口：`GET /api/knowledge/me/documents` 查看列表及文本、PDF 各自的大小限制，`POST /api/knowledge/me/import?filename=...` 以原始文件内容作为请求体导入，PDF 直接传入二进制内容。
 
 基于知识库的研究需要配置根目录 `.env`、启动 Milvus，并预先导入资料；通用回答和澄清不依赖 Milvus。当前仅支持默认的本地知识库。页面的“服务可用”表示后端可访问，不代表模型和知识库已完成检查。请求期间显示真实等待时间，完成后一次性返回报告。
 
-论文接口：`GET /api/knowledge/papers/search?query=2005.11401&limit=5`；`POST /api/knowledge/papers/import` 的 JSON 请求体为 `{"paper_id":"2005.11401v4"}`。按论文版本去重，保留作者、标题和原文链接；PDF 保存到 `data/raw/arxiv-<ID>.pdf`，使用已有 Docling → 分块 → Embedding → Milvus 流程。每次检索最多 5 篇，单篇 PDF 最多 20 MiB；遵守 arXiv 请求间隔，下载只允许官方 PDF 地址。
+论文接口：`GET /api/knowledge/papers/search?query=2005.11401&limit=5`；`POST /api/knowledge/papers/me/import` 的 JSON 请求体为 `{"paper_id":"2005.11401v4"}`。按论文版本去重，保留作者、标题和原文链接；PDF 保存到 `data/raw/<user_id>/arxiv-<ID>.pdf`，使用已有 Docling → 分块 → Embedding → Milvus 流程。每次检索最多 5 篇，单篇 PDF 最多 20 MiB；遵守 arXiv 请求间隔，下载只允许官方 PDF 地址。
 
 ## 论文 RAG 评测
 
