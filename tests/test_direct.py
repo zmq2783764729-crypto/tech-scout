@@ -4,7 +4,6 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
-import httpx
 from openai.types.chat import ChatCompletion
 
 from agent.direct import DirectAnswer, answer_direct
@@ -13,7 +12,7 @@ from agent.orchestrator import build_graph, run_research
 from agent.schemas import ResearchPlan, ResearchRequest
 from agent.tools.common import get_current_time
 from agent.tools.registry import build_tools
-from backend.main import create_app
+from private_api import PrivateApiCase
 from test_routing_recovery import ScriptedLLM
 
 
@@ -81,7 +80,7 @@ class DirectRoutingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(beijing.utcoffset(), timedelta(hours=8))
 
 
-class DirectAPITests(unittest.IsolatedAsyncioTestCase):
+class DirectAPITests(PrivateApiCase):
     async def test_time_question_uses_tool_round_trip_and_returns_without_milvus(self):
         config = {"LLM_API_KEY": "test", "LLM_BASE_URL": "https://test", "LLM_MODEL": "default",
                   "DIRECT_API_KEY": "direct-key", "DIRECT_BASE_URL": "https://direct.example/v1", "DIRECT_MODEL": "direct-model"}
@@ -100,8 +99,8 @@ class DirectAPITests(unittest.IsolatedAsyncioTestCase):
                 patch("agent.tools.registry.get_current_time", AsyncMock(return_value=clock)), \
                 patch("agent.orchestrator.VectorStore", side_effect=AssertionError("不得打开 Milvus")):
             sdk.return_value.__aenter__.return_value.chat.completions.create.side_effect = complete
-            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://test") as client:
-                response = await client.post("/api/research", json={"question": "现在几点了？"})
+            path = await self.create_chat()
+            response = await self.client.post(path + "/research", json={"question": "现在几点了？"})
         self.assertEqual(response.status_code, 200, response.text)
         data = response.json()
         self.assertEqual(data["route"], "direct")

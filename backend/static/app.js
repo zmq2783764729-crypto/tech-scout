@@ -1,3 +1,6 @@
+import { api, hasSession, logout } from "./api.js";
+import "./preferences.js";
+
 const byId = (id) => document.getElementById(id);
 const form = byId("research-form");
 const question = byId("question");
@@ -52,6 +55,7 @@ function setBusy(value) {
       byId("elapsed-time").textContent = `已等待 ${Math.floor((Date.now() - started) / 1000)} 秒`;
     }, 1000);
   } else if (currentReport) {
+    if (currentReport.archived) return setStatus("历史记录");
     const partial = currentReport.status === "insufficient_evidence";
     const clarify = currentReport.status === "needs_clarification";
     setStatus(clarify ? "需要补充信息" : partial ? "资料有缺口" : currentReport.route === "direct" ? "回答完成" : "研究完成", partial || clarify ? "partial" : "complete");
@@ -120,10 +124,12 @@ function renderMarkdown(markdown) {
 
 function renderReport(report) {
   byId("report-question").textContent = `问题：${report.question}`;
-  byId("report-title").textContent = report.route === "direct" ? "通用回答" : "研究报告";
-  byId("evidence-section").hidden = ["direct", "clarify"].includes(report.route);
+  byId("report-title").textContent = report.archived ? "历史问答" : report.route === "direct" ? "通用回答" : "研究报告";
+  byId("evidence-section").hidden = Boolean(report.archived) || ["direct", "clarify"].includes(report.route);
   const routes = { direct: "通用回答", rag: "快速 RAG", research: "深入研究", clarify: "澄清问题" };
-  byId("report-route").textContent = `${routes[report.route] || "深入研究"}${report.route_reason ? `：${report.route_reason}` : ""}`;
+  byId("report-route").textContent = report.archived
+    ? "历史记录仅保留问答正文，无法展开原文和工具记录。"
+    : `${routes[report.route] || "深入研究"}${report.route_reason ? `：${report.route_reason}` : ""}`;
   byId("warnings-section").hidden = !report.warnings?.length;
   byId("warnings-list").replaceChildren(...(report.warnings || []).map((text) => element("li", text)));
   const calls = report.tool_calls || [];
@@ -157,6 +163,9 @@ function isValidReport(data) {
     && Array.isArray(data.limitations) && data.limitations.every((item) => typeof item === "string");
 }
 
+byId("use-web").onchange = event => {
+  byId("web-hint").hidden = !event.target.checked;
+};
 question.addEventListener("input", () => {
   question.setCustomValidity("");
   byId("question-count").textContent = `${Array.from(question.value).length} / 2000`;
@@ -170,57 +179,116 @@ document.querySelectorAll("[data-example]").forEach((button) => {
   });
 });
 
+// 历史接口返回消息正文，只有本次研究的响应包含结构化证据和工具记录。
+function historyTurns(messages) {
+  const result = [];
+  let prompt = null;
+  for (const message of messages) {
+    if (message.role === "user") prompt = message.content;
+    if (message.role === "assistant" && prompt !== null) {
+      result.push({ question: prompt, markdown: message.content, archived: true });
+      prompt = null;
+    }
+  }
+  return result;
+}
+
+function renderTurns() {
+  turns.replaceChildren(...savedTurns.map((report, i) =>
+    new Option(`${i + 1}. ${report.question.slice(0, 80)}`, i)));
+  turns.hidden = savedTurns.length === 0;
+  turns.selectedIndex = savedTurns.length - 1;
+  if (savedTurns.length) renderReport(savedTurns.at(-1));
+  else {
+    currentReport = null;
+    byId("report-title").textContent = "研究报告";
+  }
+}
+
+function selectChat(id) {
+  chats.value = id;
+  sessionStorage.setItem("techscout.chat", chats.value);
+  byId("manage-chat").hidden = !chats.value;
+  historyNote.textContent = chats.value ? "继续提问时，会参考本会话的上下文。" : "发送第一条问题后自动创建会话。";
+}
+
 async function loadHistory(id, refreshList = false) {
   byId("history-fields").disabled = true;
   byId("form-fields").disabled = true;
+  byId("form-error").hidden = true;
+  historyNote.textContent = "正在读取历史会话…";
+  savedTurns = [];
   try {
     if (refreshList) {
-      const response = await fetch("/api/conversations");
-      if (!response.ok) throw new Error();
-      const items = await response.json();
+      const items = await api("chats");
       chats.replaceChildren(new Option("新会话", ""), ...items.map(c => new Option(c.title, c.id)));
     }
     chats.value = id;
-    savedTurns = [];
-    if (chats.value) {
-      const response = await fetch("/api/conversations/" + chats.value);
-      if (!response.ok) throw new Error();
-      savedTurns = await response.json();
-    } else {
-      chats.value = "";
-    }
-    turns.replaceChildren(...savedTurns.map((t, i) => new Option(`${i + 1}. ${t.question}`, i)));
-    turns.hidden = !savedTurns.length;
-    turns.selectedIndex = savedTurns.length - 1;
-    if (savedTurns.length) renderReport(savedTurns.at(-1).report);
-    else {
-      currentReport = null;
-      byId("report-title").textContent = "研究报告";
-    }
-    sessionStorage.setItem("techscout.chat", chats.value);
-    historyReady = true;
-    historyNote.textContent = "问答保存在本机，按浏览器区分。提问时请写明研究对象，暂不自动关联上文。";
-  } catch {
-    historyReady = false;
-    historyNote.textContent = "历史记录暂不可用。当前仍可提问，新回答请自行下载。";
+    if (chats.value) savedTurns = historyTurns(await api(`chats/${chats.value}/messages`));
+    selectChat(chats.value);
+  } catch (error) {
+    selectChat("");
+    historyNote.textContent = `历史读取失败，已切换到新会话。请刷新重试。${error.message}`;
   } finally {
+    renderTurns();
+    historyReady = true;
     setBusy(false);
   }
 }
 
-byId("new-chat").addEventListener("click", () => {
+byId("new-chat").onclick = () => {
   loadHistory("");
   question.value = "";
   question.dispatchEvent(new Event("input"));
   question.focus();
-});
-chats.addEventListener("change", () => loadHistory(chats.value));
-turns.addEventListener("change", () => {
-  renderReport(savedTurns[turns.selectedIndex].report);
+};
+chats.onchange = () => loadHistory(chats.value);
+turns.onchange = () => {
+  renderReport(savedTurns[turns.selectedIndex]);
   setBusy(false);
-});
-loadHistory(sessionStorage.getItem("techscout.chat") || "", true);
+};
 
+const chatDialog = byId("chat-dialog");
+byId("manage-chat").onclick = () => {
+  byId("chat-error").hidden = true;
+  byId("chat-name").value = chats.selectedOptions[0].text;
+  chatDialog.showModal();
+};
+byId("cancel-chat").onclick = () => chatDialog.close();
+byId("chat-edit").onsubmit = event => {
+  event.preventDefault();
+  editChat(false);
+};
+byId("delete-chat").onclick = () => {
+  if (confirm("删除这条会话及所有历史问答？删除后无法恢复。")) editChat(true);
+};
+
+async function editChat(remove) {
+  const title = byId("chat-name").value.trim();
+  const selected = chats.selectedOptions[0];
+  const controls = chatDialog.querySelectorAll("button, input");
+  controls.forEach(control => { control.disabled = true; });
+  try {
+    if (remove) {
+      await api(`chats/${selected.value}`, { method: "DELETE" });
+      selected.remove();
+      await loadHistory("");
+    } else {
+      if (!title) throw new Error("会话名称不能为空。");
+      const chat = await api(`chats/${selected.value}`, { method: "PATCH", body: { title } });
+      selected.text = chat.title;
+    }
+    chatDialog.close();
+  } catch (error) {
+    byId("chat-error").textContent = error.message;
+    byId("chat-error").hidden = false;
+  } finally {
+    controls.forEach(control => { control.disabled = false; });
+  }
+}
+chatDialog.oncancel = event => {
+  if (byId("delete-chat").disabled) event.preventDefault();
+};
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (busy) return;
@@ -233,32 +301,26 @@ form.addEventListener("submit", async (event) => {
   byId("form-error").hidden = true;
   setBusy(true);
   try {
-    const query = chats.value ? "?conversation_id=" + encodeURIComponent(chats.value) : "";
-    const response = await fetch(historyReady ? "/api/conversations/turns" + query : "/api/research", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question: text, mode: byId("research-mode").value, use_web: byId("use-web").checked, max_subtasks: Number(byId("max-subtasks").value), max_review_rounds: Number(byId("max-rounds").value) }),
-    });
-    const data = await response.json().catch(() => null);
-    if (!response.ok) {
-      const detail = data?.detail;
-      const message = typeof detail === "string" ? detail : detail?.message || (Array.isArray(detail) ? detail[0]?.msg : null);
-      throw new Error(message || `研究暂时无法完成（HTTP ${response.status}），请稍后重试。`);
+    if (!chats.value) {
+      const chat = await api("chats", { method: "POST", body: { title: Array.from(text).slice(0, 80).join("") } });
+      chats.add(new Option(chat.title, chat.id), 1);
+      selectChat(chat.id);
     }
+    const data = await api(`chats/${chats.value}/research`, {
+      method: "POST",
+      body: {
+        question: text, mode: byId("research-mode").value, use_web: byId("use-web").checked,
+        max_subtasks: Number(byId("max-subtasks").value),
+        max_review_rounds: Number(byId("max-rounds").value),
+      },
+    });
     if (!isValidReport(data)) {
       throw new Error("收到的报告格式不完整，请重试。");
     }
-    renderReport(data);
-    const id = response.headers.get("X-Conversation-Id");
-    if (id) {
-      if (!chats.value) chats.add(new Option(text.slice(0, 80), id), 1);
-      chats.value = id;
-      savedTurns.push({ question: text, report: data });
-      turns.add(new Option(`${savedTurns.length}. ${text}`, savedTurns.length - 1));
-      turns.hidden = false;
-      turns.selectedIndex = savedTurns.length - 1;
-      sessionStorage.setItem("techscout.chat", id);
-    }
+    savedTurns.push(data);
+    renderTurns();
+    question.value = "";
+    question.dispatchEvent(new Event("input"));
     if (window.innerWidth <= 740) byId("report-panel").scrollIntoView({ block: "start" });
   } catch (error) {
     byId("form-error").textContent = error instanceof TypeError ? "无法连接服务，请确认后端正在运行。" : error.message;
@@ -295,4 +357,28 @@ async function checkService() {
     byId("service-status").className = "service-status offline";
   }
 }
-checkService();
+byId("logout").onclick = byId("switch-account").onclick = () => logout();
+byId("retry-start").onclick = () => location.reload();
+
+async function openWorkspace() {
+  if (!hasSession()) return logout();
+  try {
+    const user = await api("auth/me");
+    byId("account-name").textContent = user.username;
+    byId("avatar").textContent = Array.from(user.username)[0].toUpperCase();
+    byId("preferences-button").title = user.username + " · 个人偏好与记忆";
+    byId("startup").hidden = true;
+    byId("topbar").hidden = byId("workspace").hidden = false;
+    checkService();
+    await loadHistory(sessionStorage.getItem("techscout.chat") || "", true);
+  } catch (error) {
+    byId("startup-note").textContent = error.message;
+    byId("retry-start").hidden = byId("switch-account").hidden = false;
+  }
+}
+
+// 从浏览器的往返缓存恢复时重新验证账号，避免显示前一位用户的内容。
+window.addEventListener("pageshow", event => {
+  if (event.persisted) location.reload();
+});
+openWorkspace();

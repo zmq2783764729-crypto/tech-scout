@@ -5,31 +5,51 @@ from agent.schemas import Evidence
 
 
 async def retrieve(query, embedder, store, top_k=5):
-    if not store.client.has_collection(collection_name=store.collection_name):
+
+    # 集合不存在时直接返回
+    if not store.client.has_collection(
+        collection_name=store.collection_name
+    ):
         return []
+
+    # 用户问题向量化
     vectors = await embedder.embed([query])
 
-    # 先召回较多候选，给重排序模型提供选择空间。
+    # 向量召回，同时进行用户权限过滤
     results = store.client.search(
         collection_name=store.collection_name,
         data=vectors,
         anns_field="vector",
+        filter=store.search_filter,
         limit=20,
-        output_fields=["text", "source_id", "source", "locator"],
+        output_fields=[
+            "text",
+            "source_id",
+            "source",
+            "locator",
+        ],
     )
 
     evidence_list = []
 
     for hit in results[0]:
+
         row = hit["entity"]
         section = row["locator"].lower()
 
-        if any(word in section for word in (
-            "references", "bibliography", "参考文献"
-        )):
+        # 过滤论文参考文献部分
+        if any(
+            word in section
+            for word in (
+                "references",
+                "bibliography",
+                "参考文献",
+            )
+        ):
             continue
 
         chunk_id = str(hit["chunk_id"])
+
         evidence_list.append(
             Evidence(
                 evidence_id=f"E-{chunk_id}",
@@ -41,5 +61,9 @@ async def retrieve(query, embedder, store, top_k=5):
             )
         )
 
-    # 全部候选参与重排，最后才选出 top_k 条。
-    return await rerank(query, evidence_list, top_n=top_k)
+    # 对当前用户召回的证据执行重排序
+    return await rerank(
+        query,
+        evidence_list,
+        top_n=top_k,
+    )

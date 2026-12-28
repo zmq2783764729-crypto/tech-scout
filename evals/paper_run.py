@@ -230,7 +230,7 @@ async def evaluate_case(case, embedder, store, directory):
 
 async def run(directory, split):
     cases = load_cases()
-    store = VectorStore()
+    store = VectorStore(evaluation=True)
     try:
         config_path = directory / "config.json"
         if not config_path.exists():

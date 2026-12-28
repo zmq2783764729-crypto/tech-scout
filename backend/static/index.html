@@ -7,11 +7,17 @@
   <title>TechScout · 个人技术研究助手</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%233956e8'/%3E%3Cpath d='m27 12-4 11-11 5 5-12Z' fill='white'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/styles.css">
-  <script src="/static/app.js" defer></script>
-  <script src="/static/knowledge.js" defer></script>
+  <script type="module" src="/static/app.js"></script>
+  <script type="module" src="/static/knowledge.js"></script>
 </head>
 <body>
-  <header class="topbar">
+  <div id="startup" class="startup" role="status">
+    <p id="startup-note">正在打开 TechScout…</p>
+    <button class="text-button" id="retry-start" hidden>重新连接</button>
+    <button class="text-button" id="switch-account" hidden>切换账号</button>
+    <noscript>请启用 JavaScript 后使用研究助手。</noscript>
+  </div>
+  <header class="topbar" id="topbar" hidden>
     <div class="topbar-inner">
       <a class="brand" href="/" aria-label="TechScout 首页">
         <svg class="brand-icon" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="currentColor"/><path d="m28 11-5 12-12 6 6-13Z" fill="white"/><circle cx="20" cy="20" r="2.5" fill="currentColor"/></svg>
@@ -20,14 +26,20 @@
       <nav aria-label="辅助导航">
         <span class="service-status" id="service-status" role="status">检查服务中</span>
         <a class="docs-link" href="/docs" target="_blank" rel="noopener noreferrer">接口文档</a>
+        <button class="account-button" id="preferences-button" aria-haspopup="dialog" title="账号与记忆">
+          <span id="avatar" aria-hidden="true"></span>
+          <span id="account-name"></span>
+          <span class="account-label">偏好</span>
+        </button>
+        <button type="button" id="logout" class="text-button">退出</button>
       </nav>
     </div>
   </header>
 
-  <main class="workspace">
+  <main id="workspace" class="workspace" hidden>
     <section class="intro" aria-labelledby="page-title">
       <div><p class="eyebrow">YOUR RESEARCH WORKSPACE</p><h1 id="page-title">把技术问题，研究清楚。</h1><p class="intro-copy">从你的知识库出发，让每一个结论都有据可查。</p></div>
-      <button type="button" class="scope-label" id="knowledge-button" aria-haspopup="dialog"><span aria-hidden="true">▤</span> 本地知识库<span class="knowledge-action">管理 / 导入</span></button>
+      <button type="button" class="scope-label" id="knowledge-button" aria-haspopup="dialog"><span aria-hidden="true">▤</span> 私人知识库<span class="knowledge-action">管理 / 导入</span></button>
     </section>
 
     <div class="workspace-grid">
@@ -35,29 +47,33 @@
         <div class="panel-heading"><h2 id="form-title">开始一次研究</h2></div>
         <fieldset id="history-fields" disabled>
           <div class="history-heading"><label for="chat-list">历史会话</label><button type="button" class="text-button" id="new-chat">＋ 新建会话</button></div>
-          <select id="chat-list"><option value="">新会话</option></select>
+          <div class="chat-row">
+            <select id="chat-list"><option value="">新会话</option></select>
+            <button type="button" class="text-button" id="manage-chat" aria-haspopup="dialog" hidden>管理</button>
+          </div>
           <select id="turn-list" aria-label="查看本会话的历史问答" hidden></select>
           <p class="settings-hint" id="history-note" role="status">正在读取历史会话…</p>
         </fieldset>
         <form id="research-form">
-          <fieldset id="form-fields">
+          <fieldset id="form-fields" disabled>
             <label for="question">你想研究什么？</label>
-            <textarea id="question" name="question" rows="7" required minlength="1" maxlength="2000" placeholder="例如：现在几点了？或者，根据资料说明耗时任务如何执行。" aria-describedby="question-hint question-count"></textarea>
+            <textarea id="question" name="question" rows="3" required minlength="1" maxlength="2000" placeholder="根据我上传的论文，对比两种检索方法的效果并标注出处。" aria-describedby="question-hint question-count"></textarea>
             <div class="input-meta"><span id="question-hint">写清场景和关注点，结果会更具体。</span><span id="question-count">0 / 2000</span></div>
-            <div class="examples"><span class="field-caption">试试这些问题</span><div class="example-buttons"><button class="example" type="button" data-example="根据现有资料，说明耗时任务如何处理，以及用户如何查询任务状态。">后台任务处理</button><button class="example" type="button" data-example="根据现有资料，项目部署有哪些要求？还有哪些信息需要补充确认？">项目部署要求</button></div></div>
-            <div class="settings">
-              <div><label for="research-mode">回答方式</label><select id="research-mode"><option value="auto">自动判断</option><option value="direct">通用回答</option><option value="rag">快速 RAG</option><option value="research">深入研究</option></select></div>
-              <div><label for="max-subtasks">最多研究子任务</label><select id="max-subtasks" name="max_subtasks"><option value="1">1 个</option><option value="2">2 个</option><option value="3" selected>3 个</option><option value="4">4 个</option><option value="5">5 个</option></select></div>
-              <div><label for="max-rounds">最多补查轮次</label><select id="max-rounds" name="max_review_rounds"><option value="0">不补查</option><option value="1" selected>1 轮</option><option value="2">2 轮</option></select></div>
-            </div>
-            <p class="settings-hint">资料不足时，助手会围绕缺口补充检索。</p>
-            <label class="web-option"><input type="checkbox" id="use-web"> 允许 Agent 联网搜索和导入 arXiv 论文</label>
-            <p class="settings-hint">由 Agent 按需选择，整个请求最多尝试导入 1 篇；下载和解析可能较慢。</p>
+            <div class="mode-row"><label for="research-mode">回答方式</label><select id="research-mode"><option value="auto">自动判断</option><option value="direct">通用回答</option><option value="rag">快速 RAG</option><option value="research">深入研究</option></select></div>
+            <details class="advanced">
+              <summary>研究设置</summary>
+              <div class="settings">
+                <div><label for="max-subtasks">最多研究子任务</label><select id="max-subtasks" name="max_subtasks"><option value="1">1 个</option><option value="2">2 个</option><option value="3" selected>3 个</option><option value="4">4 个</option><option value="5">5 个</option></select></div>
+                <div><label for="max-rounds">最多补查轮次</label><select id="max-rounds" name="max_review_rounds"><option value="0">不补查</option><option value="1" selected>1 轮</option><option value="2">2 轮</option></select></div>
+              </div>
+              <p class="settings-hint">深入研究时，助手会针对证据不足的子任务补充检索。</p>
+            </details>
+            <label class="web-option"><input type="checkbox" id="use-web"> 允许联网搜索并导入 arXiv 论文</label>
+            <p class="settings-hint" id="web-hint" hidden>每次提问最多尝试导入 1 篇论文，下载和解析可能需要几分钟。</p>
             <button id="submit-button" class="primary-button" type="submit"><span id="submit-label">开始研究</span><span id="button-spinner" class="spinner small" hidden aria-hidden="true"></span></button>
           </fieldset>
           <p id="form-error" class="form-error" role="alert" hidden></p>
         </form>
-        <div class="source-note"><span class="note-icon" aria-hidden="true">◎</span><p><strong>结论来自你已导入的资料</strong><br>找不到依据的内容，会明确列为资料缺口。</p></div>
       </section>
 
       <section class="panel report-panel" aria-labelledby="report-title" aria-busy="false" id="report-panel">
@@ -66,6 +82,10 @@
           <div class="paper-illustration" aria-hidden="true"><div class="paper-sheet"><span class="paper-mark">✦</span><i></i><i></i><i></i><div class="paper-citation">有据可查</div></div><span class="paper-orbit orbit-one"></span><span class="paper-orbit orbit-two"></span></div>
           <h3>从一个好问题开始</h3><p>研究发现、引用原文和未解决的问题，<br>都会整理在这里。</p>
           <div class="process-preview" aria-label="研究流程"><span>规划问题</span><b>·</b><span>检索资料</span><b>·</b><span>审核证据</span><b>·</b><span>生成报告</span></div>
+          <div class="example-buttons">
+            <button class="example" type="button" data-example="根据知识库中的论文，概括研究方法、关键实验结果和局限，并标出引用来源。">总结论文</button>
+            <button class="example" type="button" data-example="对比知识库中各项技术方案的适用场景、优缺点和部署成本，注明资料出处。">对比技术方案</button>
+          </div>
         </div>
         <div id="loading-state" class="loading-state" role="status" hidden><span class="spinner" aria-hidden="true"></span><h3>正在研究你的问题</h3><p>助手正在处理资料并整理报告，请保持页面打开。</p><span id="elapsed-time" class="elapsed-time">已等待 0 秒</span></div>
         <div id="report-content" class="report-content" hidden>
@@ -79,12 +99,50 @@
         </div>
       </section>
     </div>
-    <footer class="page-footer"><span>TechScout · 让研究有依据</span><span>报告仅基于当前知识库，请结合原文判断。</span></footer>
+    <footer class="page-footer"><span>TechScout · 让研究有依据</span><span>请结合原文核对重要结论。</span></footer>
   </main>
+  <dialog id="chat-dialog" class="knowledge-dialog small-dialog" aria-labelledby="manage-title">
+    <form id="chat-edit">
+      <h2 id="manage-title">管理会话</h2>
+      <label for="chat-name">会话名称</label>
+      <input id="chat-name" type="text" required maxlength="100">
+      <p class="form-error" id="chat-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" id="delete-chat" class="text-button danger">删除会话</button>
+        <button type="button" id="cancel-chat" class="text-button">取消</button>
+        <button class="primary-button">保存</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="preferences-dialog" class="knowledge-dialog small-dialog" aria-labelledby="preferences-title">
+    <div class="section-title">
+      <h2 id="preferences-title">个人偏好与记忆</h2>
+      <button type="button" class="text-button" id="preferences-close">关闭</button>
+    </div>
+    <p class="section-description">这些偏好会用于后续会话。你也可以在对话中直接告诉助手需要记住的偏好。</p>
+    <form id="preferences-form">
+      <fieldset id="preference-fields">
+        <label for="preference-key">偏好类型</label>
+        <select id="preference-key">
+          <option value="language">回复语言</option>
+          <option value="programming_language">编程语言</option>
+          <option value="answer_style">回答风格</option>
+          <option value="research_interest">研究方向</option>
+        </select>
+        <label for="preference-value">偏好内容</label>
+        <textarea id="preference-value" maxlength="500" rows="3" required placeholder="尚未设置，输入想让助手记住的偏好"></textarea>
+        <div class="dialog-actions">
+          <button type="button" class="text-button danger" id="forget">忘记这条偏好</button>
+          <button class="primary-button">保存偏好</button>
+        </div>
+      </fieldset>
+      <p id="preference-note" role="status" class="settings-hint"></p>
+    </form>
+  </dialog>
   <dialog id="knowledge-dialog" class="knowledge-dialog" aria-labelledby="knowledge-title">
-    <header class="knowledge-header"><div><p class="eyebrow">LOCAL KNOWLEDGE</p><h2 id="knowledge-title">本地知识库</h2></div><button id="knowledge-close" type="button" class="text-button">关闭</button></header>
+    <header class="knowledge-header"><div><p class="eyebrow">PRIVATE LIBRARY</p><h2 id="knowledge-title">私人知识库</h2></div><button id="knowledge-close" type="button" class="text-button">关闭</button></header>
     <div class="knowledge-body">
-      <p class="knowledge-description">导入你的技术资料，让研究报告有更多依据。</p>
+      <p class="knowledge-description">上传文件或导入论文后，可在当前账号的所有会话中检索。</p>
       <form id="knowledge-form">
         <label for="knowledge-files">选择本地文件</label>
         <div class="upload-zone"><input id="knowledge-files" type="file" accept=".txt,.md,.pdf" multiple required aria-describedby="upload-hint"><p id="upload-hint">支持文字版论文 PDF（最多 20 MiB），以及 UTF-8 编码的 TXT / Markdown（最多 2 MiB）。</p></div>
@@ -102,7 +160,7 @@
       </section>
       <section class="knowledge-records" aria-labelledby="knowledge-records-title">
         <div class="section-title"><h3 id="knowledge-records-title">本地文件与导入记录</h3><span id="knowledge-count">—</span><button id="knowledge-refresh" type="button" class="text-button">刷新列表</button></div>
-        <p class="section-description">“未登记”表示文件在本地，但尚无此页面的导入记录。</p>
+        <p class="section-description">仅显示当前账号的资料。导入失败时，可以重新上传同一文件。</p>
         <div id="knowledge-list" class="knowledge-list" aria-live="polite"></div>
       </section>
     </div>

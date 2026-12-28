@@ -1,4 +1,4 @@
-// 知识库界面独立于研究表单；导入复用服务端已有的 RAG 流程。
+import { api } from "./api.js";
 (() => {
   const get = (id) => document.getElementById(id);
   const dialog = get("knowledge-dialog");
@@ -23,21 +23,11 @@
     get("knowledge-error").hidden = !message;
   }
 
-  async function readResponse(response) {
-    const data = await response.json().catch(() => null);
-    if (!response.ok) {
-      const detail = data?.detail;
-      throw new Error((typeof detail === "string" ? detail : detail?.message) || `操作失败（HTTP ${response.status}），请确认后端已启动并重试。`);
-    }
-    if (!data) throw new Error("服务返回了无效结果，请刷新列表确认。");
-    return data;
-  }
-
   function renderFiles(documents) {
     const list = get("knowledge-list");
     list.replaceChildren();
     get("knowledge-count").textContent = `${documents.length} 个文件`;
-    const labels = { indexed: "已导入", failed: "导入失败", untracked: "未登记", changed: "内容已变更", stale: "需重新导入", pending: "导入中" };
+    const labels = { indexed: "已导入", failed: "导入失败", processing: "导入中" };
     for (const file of documents) {
       const row = node("div", "", "knowledge-file");
       const info = node("div", "", "knowledge-file-info");
@@ -70,7 +60,7 @@
     get("knowledge-refresh").disabled = true;
     get("knowledge-list").setAttribute("aria-busy", "true");
     try {
-      const data = await readResponse(await fetch("/api/knowledge/documents"));
+      const data = await api("knowledge/me/documents");
       if (!Array.isArray(data.documents)) throw new Error("文件列表格式不正确，请重试。");
       if (Number.isInteger(data.max_file_bytes) && data.max_file_bytes > 0) maxFileBytes = data.max_file_bytes;
       if (Number.isInteger(data.max_pdf_bytes) && data.max_pdf_bytes > 0) maxPdfBytes = data.max_pdf_bytes;
@@ -144,10 +134,9 @@
         updateProgress();
         const progressTimer = window.setInterval(updateProgress, 1000);
         try {
-          const response = await fetch(`/api/knowledge/import?filename=${encodeURIComponent(file.name)}`, {
-            method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
+          const data = await api(`knowledge/me/import?filename=${encodeURIComponent(file.name)}`, {
+            method: "POST", body: file,
           });
-          const data = await readResponse(response);
           if (data.document?.status !== "indexed" || !Number.isInteger(data.document.chunk_count)) throw new Error("未收到完整导入结果，请刷新列表确认。");
           const outcome = data.duplicate ? "已导入过，跳过重复处理" : `导入完成，${data.document.chunk_count} 个文本块`;
           get("import-results").append(node("li", `${file.name}：${outcome}`, "import-success"));
@@ -178,7 +167,7 @@
     get("paper-search-button").textContent = "搜索中…";
     get("paper-results").textContent = "正在查询 arXiv，请稍候…";
     try {
-      const data = await readResponse(await fetch(`/api/knowledge/papers/search?query=${encodeURIComponent(query)}`));
+      const data = await api(`knowledge/papers/search?query=${encodeURIComponent(query)}`);
       if (!Array.isArray(data.papers)) throw new Error("论文列表格式不正确，请重试。");
       const list = get("paper-results");
       list.replaceChildren();
@@ -217,9 +206,9 @@
     progress();
     const timer = setInterval(progress, 1000);
     try {
-      const data = await readResponse(await fetch("/api/knowledge/papers/import", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paper_id: paper.paper_id }),
-      }));
+      const data = await api("knowledge/papers/me/import", {
+        method: "POST", body: { paper_id: paper.paper_id },
+      });
       if (data.document?.status !== "indexed") throw new Error("未收到完整导入结果，请刷新列表确认。");
       get("import-progress").textContent = data.duplicate ? "该版本论文已入库，已跳过重复处理。" : `导入完成：${data.document.chunk_count} 个文本块。`;
       button.textContent = "已入库 · 可再次检查";

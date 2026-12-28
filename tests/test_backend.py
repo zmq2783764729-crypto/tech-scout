@@ -6,21 +6,17 @@ from openai import APITimeoutError
 
 from agent.runtime import AgentOutputError
 from agent.schemas import ResearchReport
-from backend.main import create_app
+from private_api import PrivateApiCase
 
 
-class BackendTests(unittest.IsolatedAsyncioTestCase):
+class BackendTests(PrivateApiCase):
     async def asyncSetUp(self):
         research_patch = patch("backend.services.run_research", new_callable=AsyncMock)
         self.research = research_patch.start()
         self.addCleanup(research_patch.stop)
         self.research.side_effect = AssertionError("接口测试必须提供模拟研究结果")
-        self.client = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=create_app()), base_url="http://test"
-        )
-
-    async def asyncTearDown(self):
-        await self.client.aclose()
+        await super().asyncSetUp()
+        self.research_path = await self.create_chat() + "/research"
 
     async def test_health(self):
         response = await self.client.get("/health")
@@ -32,7 +28,8 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("text/html", response.headers["content-type"])
         self.assertIn("TechScout", response.text)
-        for filename in ("styles.css", "app.js"):
+        for filename in ("styles.css", "app.js", "login.html", "login.css", "auth.js",
+                         "observatory.svg", "api.js", "preferences.js", "knowledge.js"):
             with self.subTest(filename=filename):
                 asset = await self.client.get(f"/static/{filename}")
                 self.assertEqual(asset.status_code, 200)
@@ -50,7 +47,7 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 404)
 
     async def test_blank_question_is_rejected(self):
-        response = await self.client.post("/api/research", json={"question": "   "})
+        response = await self.client.post(self.research_path, json={"question": "   "})
         self.assertEqual(response.status_code, 422)
         self.research.assert_not_awaited()
 
@@ -63,7 +60,7 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         )
         self.research.side_effect = None
         self.research.return_value = report
-        response = await self.client.post("/api/research", json={
+        response = await self.client.post(self.research_path, json={
             "question": report.question,
             "max_subtasks": 2,
             "max_review_rounds": 0,
@@ -72,6 +69,8 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.json(), report.model_dump())
         self.research.assert_awaited_once()
         request = self.research.await_args.args[0]
+        self.assertEqual(request._user_id, 1)
+        self.assertEqual(self.research.await_args.kwargs["paper_importer"].keywords, {"user_id": 1})
         self.assertEqual(request.max_subtasks, 2)
         self.assertEqual(request.max_review_rounds, 0)
 
@@ -79,7 +78,7 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         self.research.side_effect = None
         self.research.return_value = ResearchReport(question="比较一下", status="needs_clarification",
                                                     route="clarify", markdown="你想比较哪些技术？")
-        response = await self.client.post("/api/research", json={"question": "比较一下", "mode": "auto"})
+        response = await self.client.post(self.research_path, json={"question": "比较一下", "mode": "auto"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["route"], "clarify")
 
@@ -91,13 +90,13 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         for error, status in cases:
             with self.subTest(status=status), self.assertLogs("techscout", level="ERROR"):
                 self.research.side_effect = error
-                response = await self.client.post("/api/research", json={"question": "解释一下 RAG"})
+                response = await self.client.post(self.research_path, json={"question": "解释一下 RAG"})
                 self.assertEqual(response.status_code, status)
                 self.assertNotIn("private", response.text)
 
     async def test_unsupported_feature_returns_501(self):
         self.research.side_effect = NotImplementedError("当前版本只支持本地知识库")
-        response = await self.client.post("/api/research", json={"question": "比较两种技术方案"})
+        response = await self.client.post(self.research_path, json={"question": "比较两种技术方案"})
         self.assertEqual(response.status_code, 501)
         self.assertEqual(response.json()["detail"]["code"], "AGENT_NOT_IMPLEMENTED")
 
@@ -105,13 +104,13 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         response = await self.client.get("/openapi.json")
         paths = response.json()["paths"]
         self.assertIn("/health", paths)
-        self.assertIn("/api/research", paths)
+        self.assertIn("/api/chats/{conversation_id}/research", paths)
 
     async def test_execution_limits_are_validated(self):
         for limits in ({"max_subtasks": 6}, {"max_review_rounds": 3}):
             with self.subTest(limits=limits):
                 response = await self.client.post(
-                    "/api/research", json={"question": "比较技术方案", **limits}
+                    self.research_path, json={"question": "比较技术方案", **limits}
                 )
                 self.assertEqual(response.status_code, 422)
         self.research.assert_not_awaited()

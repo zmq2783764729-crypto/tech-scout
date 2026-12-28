@@ -1,7 +1,10 @@
 import argparse
 import asyncio
+from getpass import getpass
 import os
 from pathlib import Path
+
+import httpx
 
 from agent.rag.chunking.splitter import (
     split_documents_by_markdown_headings,
@@ -85,25 +88,42 @@ class RAGPipeline:
         )
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="将本地文档导入知识库")
+def main():
+    """命令行与网页共用 FastAPI 身份认证、文档登记和入库流程。"""
+    parser = argparse.ArgumentParser(description="将文件导入当前账号的私人知识库")
     parser.add_argument("path", type=Path)
-    parser.add_argument(
-        "--strategy",
-        choices=["recursive", "markdown", "semantic"],
-    )
+    parser.add_argument("--strategy", choices=["recursive", "markdown", "semantic"])
     parser.add_argument("--ocr", action="store_true")
     args = parser.parse_args()
+    if not args.path.is_file():
+        parser.error("找不到要导入的文件")
 
-    async def main():
-        store = VectorStore()
+    params = {"filename": args.path.name, "ocr": args.ocr}
+    if args.strategy:
+        params["strategy"] = args.strategy
+    username = input("TechScout 用户名：").strip()
+    try:
+        with httpx.Client(base_url="http://127.0.0.1:8000", trust_env=False, timeout=600) as client:
+            auth = client.post("/api/auth/login", json={"username": username, "password": getpass("密码：")})
+            auth.raise_for_status()
+            token = auth.json()["access_token"]
+            with args.path.open("rb") as file:
+                result = client.post(
+                    "/api/knowledge/me/import", params=params, content=file,
+                    headers={"Authorization": f"Bearer {token}", "Content-Type": "application/octet-stream"},
+                )
+            result.raise_for_status()
+            data = result.json()
+    except httpx.HTTPStatusError as exc:
+        message = None
+        if "application/json" in exc.response.headers.get("content-type", ""):
+            message = exc.response.json().get("detail")
+        parser.error(message if isinstance(message, str) else f"请求失败（HTTP {exc.response.status_code}）")
+    except httpx.RequestError:
+        parser.error("无法连接本地服务或请求超时，请确认 FastAPI 已启动并检查导入记录。")
+    status = "已导入过" if data["duplicate"] else "导入完成"
+    print(f"{status}，共 {data['document']['chunk_count']} 个文本块")
 
-        try:
-            rag = RAGPipeline(Embedder(), store, strategy=args.strategy)
-            count = await rag.ingest(args.path, use_ocr=args.ocr)
-            print(f"导入完成，处理了 {count} 个文本块")
 
-        finally:
-            store.client.close()
-
-    asyncio.run(main())
+if __name__ == "__main__":
+    main()

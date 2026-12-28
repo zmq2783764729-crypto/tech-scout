@@ -1,14 +1,30 @@
-"""单次研究请求的降级提示；并发子任务共享列表，不串到其他请求。"""
+"""单次研究请求的上下文变量，隔离不同用户的并发请求。"""
 
 from contextvars import ContextVar
 import logging
 
-warnings: ContextVar[list[str] | None] = ContextVar("research_warnings", default=None)
-tool_calls: ContextVar[list[dict] | None] = ContextVar("tool_calls", default=None)
+
+# 当前请求产生的警告
+warnings: ContextVar[list[str] | None] = ContextVar(
+    "research_warnings",
+    default=None,
+)
+
+# 当前请求的工具调用记录
+tool_calls: ContextVar[list[dict] | None] = ContextVar(
+    "tool_calls",
+    default=None,
+)
+
+# 当前用户的长期偏好
+user_preferences: ContextVar[dict[str, str] | None] = ContextVar(
+    "user_preferences",
+    default=None,
+)
 
 
 class AgentOutputError(ValueError):
-    """模型输出在一次纠正后仍未通过校验。"""
+    """模型输出经一次纠正后仍未通过校验。"""
 
 
 class ToolLoopError(ValueError):
@@ -17,6 +33,8 @@ class ToolLoopError(ValueError):
 
 def warn(message: str) -> None:
     logging.getLogger("techscout").warning(message)
+
     items = warnings.get()
+
     if items is not None and message not in items:
         items.append(message)

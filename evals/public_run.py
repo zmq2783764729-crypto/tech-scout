@@ -101,7 +101,7 @@ class PublicIndex:
         raw = np.asarray(vectors, dtype=np.float32)
         self.vectors = raw / np.linalg.norm(raw, axis=1, keepdims=True)
         fingerprint = digest([self.docs, os.getenv("EMBEDDING_MODEL"), sha256(raw.tobytes()).hexdigest()])
-        self.store = VectorStore()
+        self.store = VectorStore(evaluation=True)
         daily = self.store.collection_name
         self.store.collection_name = f"tech_scout_public_{self.name}_{fingerprint[:12]}"
         if not self.store.collection_name.startswith("tech_scout_public_") or self.store.collection_name == daily:

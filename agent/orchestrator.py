@@ -176,30 +176,78 @@ def clarification_report(request, plan):
                           route_reason=plan.reason, markdown=plan.clarification)
 
 
-async def run_research(request: ResearchRequest, paper_importer=None) -> ResearchReport:
+async def run_research(
+    request: ResearchRequest,
+    paper_importer=None,
+) -> ResearchReport:
+
     if request.knowledge_base_id != "default":
         raise NotImplementedError("当前版本只支持默认知识库")
-    warning_token, trace_token = warnings.set([]), tool_calls.set([])
+
+    warning_token = warnings.set([])
+    trace_token = tool_calls.set([])
     store = None
+
     try:
         llm = LLMClient()
-        plan = (ResearchPlan(objective=request.question, route=request.mode, reason="用户指定回答方式")
-                if request.mode in {"rag", "direct"} else await PlannerAgent(llm).run(request))
+
+        # 直接回答，或没有历史记录的快速RAG，可以跳过Planner
+        if request.mode == "direct" or (
+            request.mode == "rag" and not request._history
+        ):
+            plan = ResearchPlan(
+                objective=request.question,
+                route=request.mode,
+                reason="用户指定回答方式",
+            )
+        else:
+            # Planner同时完成上下文理解、问题改写和任务规划
+            plan = await PlannerAgent(llm).run(request)
+
         if plan.route == "clarify":
             report = clarification_report(request, plan)
+
         elif plan.route == "direct":
             report = await answer_direct(request, llm)
+
         else:
-            store = VectorStore()
-            graph = build_graph(request, llm, RAGPipeline(Embedder(), store), plan, paper_importer)
-            state = await graph.ainvoke({"results": {}, "retry_round": 0})
+            # 后续研究流程使用补全后的独立问题
+            if request._history:
+                request = request.model_copy(
+                    update={"question": plan.objective.strip()}
+                )
+
+            store = VectorStore(user_id=request._user_id)
+
+            graph = build_graph(
+                request,
+                llm,
+                RAGPipeline(Embedder(), store),
+                plan,
+                paper_importer,
+            )
+
+            state = await graph.ainvoke({
+                "results": {},
+                "retry_round": 0,
+            })
+
             report = state["report"]
-        report.route, report.route_reason = plan.route, plan.reason
-        report.warnings = list(dict.fromkeys([*report.warnings, *(warnings.get() or [])]))
+
+        report.route = plan.route
+        report.route_reason = plan.reason
+
+        report.warnings = list(
+            dict.fromkeys([*report.warnings, *(warnings.get() or [])])
+        )
+
         report.tool_calls = list(tool_calls.get() or [])
+
         return report
+
     finally:
         warnings.reset(warning_token)
         tool_calls.reset(trace_token)
+
         if store is not None:
             store.client.close()

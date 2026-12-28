@@ -9,6 +9,7 @@ from backend.router.auth import router as auth_router
 from backend.router.conversation import router as conversation_router
 from backend.router.knowledge import router as knowledge_router
 from backend.router.papers import router as papers_router
+from backend.router.user_preference import router as preference_router
 from backend.core.exceptions import register_exception_handlers
 
 
@@ -27,6 +28,7 @@ def create_app() -> FastAPI:
     app.include_router(conversation_router)
     app.include_router(knowledge_router)
     app.include_router(papers_router)
+    app.include_router(preference_router)
 
     # 挂载前端静态资源
     app.mount("/static", StaticFiles(directory=STATIC_DIRECTORY), name="static")

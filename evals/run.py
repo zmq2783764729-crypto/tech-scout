@@ -16,7 +16,7 @@ async def evaluate(cases, chunks, mode):
     from evals.measure import measure
 
     routes = ["rag", "agents"] if mode == "compare" else [mode]
-    store = VectorStore()
+    store = VectorStore(evaluation=True)
     try:
         embedder = Embedder()
         await index_corpus(store, embedder, chunks)
