@@ -48,12 +48,15 @@ export async function api(path, { method = "GET", body, anonymous = false } = {}
   }
   if (response.status === 204) return;
   const data = await response.json().catch(() => null);
+  const traceId = response.headers.get("X-Trace-Id");
   if (!response.ok) {
     const detail = data?.detail;
     const message = typeof detail === "string" ? detail : detail?.message;
     if (response.status === 422) throw new Error(message || "请检查输入格式和长度。");
-    throw new Error(message || `请求失败（HTTP ${response.status}），请稍后重试。`);
+    const hint = traceId ? " 运行编号 " + traceId.slice(0, 8) : "";
+    throw new Error((message || `请求失败（HTTP ${response.status}），请稍后重试。`) + hint);
   }
   if (data == null) throw new Error("服务未返回有效数据，请重试。");
+  if (traceId && !Array.isArray(data)) data.trace_id = traceId;
   return data;
 }

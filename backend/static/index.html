@@ -7,7 +7,9 @@
   <title>TechScout · 个人技术研究助手</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%233956e8'/%3E%3Cpath d='m27 12-4 11-11 5 5-12Z' fill='white'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/styles.css?v=2">
+  <link rel="stylesheet" href="/static/traces.css">
   <script type="module" src="/static/app.js?v=2"></script>
+  <script type="module" src="/static/traces.js"></script>
   <script type="module" src="/static/knowledge.js?v=2"></script>
 </head>
 <body>
@@ -26,6 +28,7 @@
       <nav aria-label="辅助导航">
         <span class="service-status" id="service-status" role="status">检查服务中</span>
         <a class="docs-link" href="/docs" target="_blank" rel="noopener noreferrer">接口文档</a>
+        <button class="text-button" id="traces-open" aria-haspopup="dialog">运行记录</button>
         <button class="account-button" id="preferences-button" aria-haspopup="dialog" title="账号与记忆">
           <span id="avatar" aria-hidden="true"></span>
           <span id="account-name"></span>
@@ -91,6 +94,7 @@
         <div id="report-content" class="report-content" hidden>
           <p id="report-question" class="report-question"></p>
           <p id="report-route" class="section-description"></p>
+          <button id="current-trace" class="text-button" aria-haspopup="dialog" hidden>查看本次执行详情</button>
           <details id="tool-trace" hidden><summary>查看工具调用记录</summary><ul id="tool-trace-list"></ul></details>
           <aside id="warnings-section" class="limitations" hidden><h3>本次运行提示</h3><ul id="warnings-list"></ul></aside>
           <article id="report-body" class="markdown-body" aria-label="报告正文"></article>
@@ -101,6 +105,17 @@
     </div>
     <footer class="page-footer"><span>TechScout · 让研究有依据</span><span>请结合原文核对重要结论。</span></footer>
   </main>
+  <dialog id="traces-dialog" class="knowledge-dialog" aria-labelledby="traces-title">
+    <header class="knowledge-header">
+      <div><p class="eyebrow">TECHSCOUT / TRACES</p><h2 id="traces-title">运行记录</h2></div>
+      <div>
+        <button class="text-button" id="traces-back" hidden>返回列表</button>
+        <button class="text-button" id="traces-refresh">刷新</button>
+        <button class="text-button" id="traces-close">关闭</button>
+      </div>
+    </header>
+    <div class="knowledge-body" id="traces-body" aria-live="polite"></div>
+  </dialog>
   <dialog id="chat-dialog" class="knowledge-dialog small-dialog" aria-labelledby="manage-title">
     <form id="chat-edit">
       <h2 id="manage-title">管理会话</h2>

@@ -2,7 +2,9 @@
 
 import asyncio
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from backend.observability import observe
+from agent.telemetry import span
 from pydantic import BaseModel, Field
 
 from agent.tools.papers import PaperError, download_pdf, search_papers, validate_id
@@ -21,7 +23,8 @@ async def import_by_id(paper_id: str, *, user_id: int) -> dict:
     if type(user_id) is not int or user_id <= 0:
         raise ValueError("论文导入必须绑定登录用户")
     validate_id(paper_id)
-    papers = await search_papers(paper_id, limit=1)
+    with span("arxiv.lookup"):
+        papers = await search_papers(paper_id, limit=1)
     if not papers:
         raise HTTPException(404, "未找到该 arXiv 论文")
 
@@ -31,7 +34,8 @@ async def import_by_id(paper_id: str, *, user_id: int) -> dict:
     if existing:
         return {"document": existing, "duplicate": True, "paper": paper.model_dump()}
 
-    content = await download_pdf(paper.paper_id)
+    with span("arxiv.download"):
+        content = await download_pdf(paper.paper_id)
     result = await asyncio.to_thread(
         knowledge.import_private, user_id, filename, content, paper.model_dump()
     )
@@ -50,12 +54,15 @@ async def search(
 
 
 @router.post("/me/import")
-async def ingest_private(request: PaperImport, user_id: int = Depends(get_current_user_id)):
-    try:
-        validate_id(request.paper_id)
-    except PaperError as exc:
-        raise HTTPException(400, str(exc)) from None
-    try:
-        return await import_by_id(request.paper_id, user_id=user_id)
-    except PaperError as exc:
-        raise HTTPException(503, str(exc)) from None
+async def ingest_private(request: PaperImport, response: Response, user_id: int = Depends(get_current_user_id)):
+    async with observe(user_id, "paper_import", response) as trace:
+        try:
+            validate_id(request.paper_id)
+        except PaperError as exc:
+            raise HTTPException(400, str(exc)) from None
+        try:
+            result = await import_by_id(request.paper_id, user_id=user_id)
+        except PaperError as exc:
+            raise HTTPException(503, str(exc)) from None
+        trace.root["outcome"] = "duplicate" if result["duplicate"] else "indexed"
+        return result

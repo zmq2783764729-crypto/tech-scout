@@ -7,6 +7,7 @@ from starlette.responses import Response
 from starlette.types import Scope
 
 from backend.router.api import router
+from backend.router.traces import router as traces_router
 from backend.router.auth import router as auth_router
 from backend.router.conversation import router as conversation_router
 from backend.router.knowledge import router as knowledge_router
@@ -40,6 +41,7 @@ def create_app() -> FastAPI:
     app.include_router(knowledge_router)
     app.include_router(papers_router)
     app.include_router(preference_router)
+    app.include_router(traces_router)
 
     # 挂载前端静态资源
     app.mount("/static", FrontendFiles(directory=STATIC_DIRECTORY), name="static")

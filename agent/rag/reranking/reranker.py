@@ -6,6 +6,7 @@ from openai import APIError, AsyncOpenAI
 
 from agent.schemas import Evidence
 from agent.runtime import warn
+from agent.telemetry import record_usage, span
 
 
 load_dotenv(Path(__file__).resolve().parents[3] / ".env")
@@ -21,13 +22,14 @@ async def rerank(
         return []
 
     try:
-        return await _rerank(query, evidence, min(top_n, len(evidence)))
+        with span("rerank", "generation", model=os.getenv("RERANK_MODEL", ""), items=len(evidence)) as step:
+            return await _rerank(query, evidence, min(top_n, len(evidence)), step)
     except (APIError, ValueError, KeyError, TypeError, IndexError):
         warn("重排序服务未完成，本次使用向量检索顺序。")
         return evidence[:top_n]
 
 
-async def _rerank(query, evidence, top_n):
+async def _rerank(query, evidence, top_n, step):
     async with AsyncOpenAI(
         api_key=os.environ["RERANK_API_KEY"],
         base_url=os.environ["RERANK_BASE_URL"],
@@ -45,6 +47,7 @@ async def _rerank(query, evidence, top_n):
             cast_to=object,
         )
 
+    record_usage(step, result.get("usage") if isinstance(result, dict) else None)
     indices = [item["index"] for item in result["results"]]
     if len(indices) != top_n or len(set(indices)) != len(indices) or any(
         type(index) is not int or not 0 <= index < len(evidence) for index in indices

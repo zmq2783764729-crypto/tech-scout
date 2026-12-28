@@ -29,7 +29,8 @@ class BackendTests(PrivateApiCase):
         self.assertIn("text/html", response.headers["content-type"])
         self.assertIn("TechScout", response.text)
         for filename in ("styles.css", "app.js", "login.html", "login.css", "auth.js",
-                         "observatory.svg", "api.js", "preferences.js", "knowledge.js"):
+                         "observatory.svg", "api.js", "preferences.js", "knowledge.js",
+                         "traces.css", "traces.js"):
             with self.subTest(filename=filename):
                 asset = await self.client.get(f"/static/{filename}")
                 self.assertEqual(asset.status_code, 200)

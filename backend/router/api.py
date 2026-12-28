@@ -43,5 +43,5 @@ async def create_research(request: ResearchRequest) -> ResearchReport:
     try:
         return await research_service.run(request)
     except Exception as exc:
-        logging.getLogger("techscout").exception("研究执行失败")
+        logging.getLogger("techscout").error("研究执行失败 (%s)", type(exc).__name__)
         raise execution_error(exc) from exc

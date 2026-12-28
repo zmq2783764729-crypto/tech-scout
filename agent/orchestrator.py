@@ -9,6 +9,7 @@ from agent.direct import answer_direct
 from agent.planner.agent import PlannerAgent
 from agent.rag.answer import quick_report
 from agent.runtime import tool_calls, warnings
+from agent.telemetry import set_route, span
 from agent.rag.embedding.embedder import Embedder
 from agent.rag.pipeline import RAGPipeline
 from agent.rag.storage.vector_store import VectorStore
@@ -70,15 +71,16 @@ def build_graph(request: ResearchRequest, llm: LLMClient, rag: RAGPipeline, plan
     semaphore = asyncio.Semaphore(3)
 
     async def planner_node(state: ResearchState):
-        print("Planner：正在生成研究计划")
         return {"plan": plan if plan is not None else await planner.run(request)}
 
-    async def research_one(task: ResearchTask):
+    async def research_one(task: ResearchTask, number: int, retry: int):
         async with semaphore:
-            return await researcher.run(task)
+            with span("researcher", "agent", task=number, retry=retry):
+                return await researcher.run(task)
 
     async def researcher_node(state: ResearchState):
         tasks = state["plan"].tasks
+        numbers = {task.task_id: i for i, task in enumerate(tasks, 1)}
         retry_round = state["retry_round"]
         review = state.get("review")
 
@@ -92,13 +94,10 @@ def build_graph(request: ResearchRequest, llm: LLMClient, rag: RAGPipeline, plan
             ]
             retry_round += 1
 
-        stage = "首次研究" if retry_round == 0 else f"第 {retry_round} 轮补查"
-        print(f"Researcher：{stage}，处理 {len(tasks)} 个任务")
-
         # 同时最多执行三个任务；失败时取消并等待其他任务退出。
         async with asyncio.TaskGroup() as group:
             jobs = [
-                group.create_task(research_one(task))
+                group.create_task(research_one(task, numbers[task.task_id], retry_round))
                 for task in tasks
             ]
 
@@ -111,12 +110,13 @@ def build_graph(request: ResearchRequest, llm: LLMClient, rag: RAGPipeline, plan
         return {"results": results, "retry_round": retry_round}
 
     async def reviewer_node(state: ResearchState):
-        review = await reviewer.run(
-            state["plan"],
-            list(state["results"].values()),
-            can_retry=state["retry_round"] < request.max_review_rounds,
-        )
-        print(f"Reviewer：{review.decision}")
+        with span("reviewer", "agent", retry=state["retry_round"]) as step:
+            review = await reviewer.run(
+                state["plan"],
+                list(state["results"].values()),
+                can_retry=state["retry_round"] < request.max_review_rounds,
+            )
+            step["decision"] = review.decision
         return {"review": review}
 
     def route_after_review(state: ResearchState):
@@ -125,17 +125,18 @@ def build_graph(request: ResearchRequest, llm: LLMClient, rag: RAGPipeline, plan
         return "writer"
 
     async def writer_node(state: ResearchState):
-        print("Writer：正在生成报告")
-        report = await writer.run(
-            request,
-            state["plan"],
-            list(state["results"].values()),
-            state["review"],
-        )
+        with span("writer", "agent"):
+            report = await writer.run(
+                request,
+                state["plan"],
+                list(state["results"].values()),
+                state["review"],
+            )
         return {"report": report}
 
     async def quick_node(state):
-        return {"report": await quick_report(request, llm, rag, **tool_options)}
+        with span("researcher", "agent"):
+            return {"report": await quick_report(request, llm, rag, **tool_options)}
 
     async def clarify_node(state):
         return {"report": clarification_report(request, state["plan"])}
@@ -202,13 +203,17 @@ async def run_research(
             )
         else:
             # Planner同时完成上下文理解、问题改写和任务规划
-            plan = await PlannerAgent(llm).run(request)
+            with span("planner", "agent"):
+                plan = await PlannerAgent(llm).run(request)
+
+        set_route(plan.route)
 
         if plan.route == "clarify":
             report = clarification_report(request, plan)
 
         elif plan.route == "direct":
-            report = await answer_direct(request, llm)
+            with span("direct", "agent"):
+                report = await answer_direct(request, llm)
 
         else:
             # 后续研究流程使用补全后的独立问题

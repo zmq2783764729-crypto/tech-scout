@@ -7,6 +7,7 @@ from typing import Callable
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent.runtime import tool_calls, warn
+from agent.telemetry import span
 from agent.tools.common import get_current_time
 from agent.tools.knowledge import KnowledgeTools
 from agent.tools.papers import PaperError, search_papers, validate_id
@@ -63,15 +64,16 @@ class ToolRegistry:
     async def execute(self, role, name, raw_arguments):
         success = False
         try:
-            tool = self.entries.get(name)
-            if tool is None or role not in tool.roles:
-                raise ValueError("当前角色无权使用该工具")
-            if len(raw_arguments) > 4096:
-                raise ValueError("工具参数过长")
-            arguments = tool.arguments.model_validate_json(raw_arguments)
-            result = await asyncio.wait_for(tool.handler(**arguments.model_dump()), timeout=tool.timeout)
-            success = True
-            return result
+            with span(name if name in self.entries else "unknown_tool", "tool", role=role):
+                tool = self.entries.get(name)
+                if tool is None or role not in tool.roles:
+                    raise ValueError("当前角色无权使用该工具")
+                if len(raw_arguments) > 4096:
+                    raise ValueError("工具参数过长")
+                arguments = tool.arguments.model_validate_json(raw_arguments)
+                result = await asyncio.wait_for(tool.handler(**arguments.model_dump()), timeout=tool.timeout)
+                success = True
+                return result
         except PaperError as exc:
             warn(str(exc))
             return {"error": str(exc)}

@@ -33,7 +33,9 @@ class PrivateApiCase(IsolatedAsyncioTestCase):
         self.enterContext(patch.object(connection, "SessionLocal", self.sessions))
         self.enterContext(patch.object(knowledge, "SessionLocal", self.sessions))
         self.enterContext(patch.object(knowledge, "RAW_ROOT", self.raw))
-        self.enterContext(patch.dict(os.environ, {"EMBEDDING_MODEL": "test"}))
+        self.enterContext(patch.dict(os.environ, {
+            "EMBEDDING_MODEL": "test", "TECHSCOUT_LANGFUSE_ENABLED": "false",
+        }))
         self.enterContext(patch("backend.core.token.SECRET_KEY", token_urlsafe(48)))
         self.app = create_app()
         self.client = await self.connect(1)

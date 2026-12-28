@@ -1,6 +1,8 @@
 from uuid import UUID
 from backend.memory.manager import build_memory
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
+from agent.telemetry import span
+from backend.observability import observe
 from sqlalchemy.orm import Session
 
 from sqlalchemy import select
@@ -195,20 +197,29 @@ def load_preferences(db: Session, user_id: int) -> dict[str, str]:
 )
 async def chat_research(
     request: ResearchRequest,
+    response: Response,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
     conversation: Conversation = Depends(get_current_conversation),
 ):
     """结合短期记忆和长期记忆执行Agent研究"""
 
-    user_id = current_user.id
+    async with observe(current_user.id, "research", response) as trace:
+        report = await run_chat(request, db, current_user.id, conversation)
+        trace.route = report.route
+        trace.root.update(outcome=report.status, warnings=len(report.warnings))
+        return report
+
+
+async def run_chat(request: ResearchRequest, db: Session, user_id: int, conversation: Conversation):
     conversation_id = conversation.id
 
     # 将JWT认证得到的用户身份传递给Agent
     request._user_id = user_id
 
     # 1. 构建当前会话的短期记忆
-    memory = await build_memory(db, conversation)
+    with span("memory.history"):
+        memory = await build_memory(db, conversation)
 
     request.set_history(
         memory["summary"],
@@ -217,11 +228,8 @@ async def chat_research(
 
     # 2. 自动提取并更新用户长期偏好
     try:
-        await remember_preferences(
-            db,
-            user_id,
-            request.question,
-        )
+        with span("memory.preferences"):
+            await remember_preferences(db, user_id, request.question)
 
     except (APIError, AgentOutputError, ToolLoopError, SQLAlchemyError, KeyError):
         memory["warnings"].append(
@@ -257,14 +265,10 @@ async def chat_research(
 
     # 7. 保存本轮问答
     try:
-        await run_in_threadpool(
-            save_chat_turn,
-            db,
-            user_id,
-            conversation_id,
-            request.question,
-            report.markdown,
-        )
+        with span("history.save"):
+            await run_in_threadpool(
+                save_chat_turn, db, user_id, conversation_id, request.question, report.markdown,
+            )
 
     except SQLAlchemyError:
         report.warnings.append(

@@ -16,6 +16,7 @@ from agent.rag.loading.loader import load_documents
 from agent.rag.retrieval.retriever import retrieve as retrieve_evidence
 from agent.rag.storage.vector_store import VectorStore
 from agent.schemas import Evidence
+from agent.telemetry import span
 
 
 class RAGPipeline:
@@ -42,30 +43,32 @@ class RAGPipeline:
         """导入文件；PDF 自动走论文解析，TXT/MD 使用所选策略。"""
         path = Path(path).resolve()
 
-        if path.suffix.lower() == ".pdf":
-            # 只有导入 PDF 时才加载 Docling 相关依赖。
-            from agent.rag.chunking.pdf_splitter import split_pdf_by_structure
+        with span("rag.chunk") as step:
+            if path.suffix.lower() == ".pdf":
+                # 只有导入 PDF 时才加载 Docling 相关依赖。
+                from agent.rag.chunking.pdf_splitter import split_pdf_by_structure
 
-            # PDF 解析耗时，放到线程中执行，避免阻塞异步事件循环。
-            chunks = await asyncio.to_thread(
-                split_pdf_by_structure,
-                path,
-                use_ocr=use_ocr,
-            )
-
-        else:
-            documents = load_documents(path)
-
-            if self.strategy == "recursive":
-                chunks = split_documents_by_recursive_characters(documents)
-
-            elif self.strategy == "markdown":
-                chunks = split_documents_by_markdown_headings(documents)
+                # PDF 解析耗时，放到线程中执行，避免阻塞异步事件循环。
+                chunks = await asyncio.to_thread(
+                    split_pdf_by_structure,
+                    path,
+                    use_ocr=use_ocr,
+                )
 
             else:
-                chunks = await split_documents_by_semantics(
-                    documents, self.embedder
-                )
+                documents = load_documents(path)
+
+                if self.strategy == "recursive":
+                    chunks = split_documents_by_recursive_characters(documents)
+
+                elif self.strategy == "markdown":
+                    chunks = split_documents_by_markdown_headings(documents)
+
+                else:
+                    chunks = await split_documents_by_semantics(
+                        documents, self.embedder
+                    )
+            step["items"] = len(chunks)
 
         if not chunks:
             return 0
@@ -74,7 +77,8 @@ class RAGPipeline:
         vectors = await self.embedder.embed(
             [chunk.text for chunk in chunks]
         )
-        self.store.upsert(chunks, vectors)
+        with span("milvus.upsert", items=len(chunks)):
+            self.store.upsert(chunks, vectors)
 
         return len(chunks)
 

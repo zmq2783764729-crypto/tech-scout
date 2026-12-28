@@ -2,6 +2,7 @@ from agent.rag.embedding.embedder import Embedder
 from agent.rag.reranking.reranker import rerank
 from agent.rag.storage.vector_store import VectorStore
 from agent.schemas import Evidence
+from agent.telemetry import span
 
 
 async def retrieve(query, embedder, store, top_k=5):
@@ -16,19 +17,21 @@ async def retrieve(query, embedder, store, top_k=5):
     vectors = await embedder.embed([query])
 
     # 向量召回，同时进行用户权限过滤
-    results = store.client.search(
-        collection_name=store.collection_name,
-        data=vectors,
-        anns_field="vector",
-        filter=store.search_filter,
-        limit=20,
-        output_fields=[
-            "text",
-            "source_id",
-            "source",
-            "locator",
-        ],
-    )
+    with span("milvus.search", "retriever") as step:
+        results = store.client.search(
+            collection_name=store.collection_name,
+            data=vectors,
+            anns_field="vector",
+            filter=store.search_filter,
+            limit=20,
+            output_fields=[
+                "text",
+                "source_id",
+                "source",
+                "locator",
+            ],
+        )
+        step["hits"] = len(results[0])
 
     evidence_list = []
 

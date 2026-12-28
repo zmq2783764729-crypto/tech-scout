@@ -123,6 +123,8 @@ function renderMarkdown(markdown) {
 }
 
 function renderReport(report) {
+  byId("current-trace").hidden = !report.trace_id;
+  byId("current-trace").dataset.traceId = report.trace_id || "";
   byId("report-question").textContent = `问题：${report.question}`;
   byId("report-title").textContent = report.archived ? "历史问答" : report.route === "direct" ? "通用回答" : "研究报告";
   byId("evidence-section").hidden = Boolean(report.archived) || ["direct", "clarify"].includes(report.route);

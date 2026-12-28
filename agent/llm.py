@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 from openai import AsyncOpenAI
 from pydantic import BaseModel
 
+from agent.telemetry import record_usage, span
 from agent.runtime import (
     AgentOutputError,
     ToolLoopError,
@@ -71,7 +72,9 @@ class LLMClient:
                         options.update(tools=definitions, tool_choice="auto" if used < max_tool_calls else "none")
                     else:
                         options["response_format"] = {"type": "json_object"}
-                    response = await client.chat.completions.create(**options)
+                    with span(role, "generation", model=options["model"], correction=bool(corrections)) as step:
+                        response = await client.chat.completions.create(**options)
+                        record_usage(step, getattr(response, "usage", None))
                     text = ""
                     try:
                         if not response.choices:
@@ -102,6 +105,7 @@ class LLMClient:
                             validate(result)
                         return result
                     except ValueError as exc:
+                        step["error"] = "InvalidOutput"
                         if corrections:
                             raise AgentOutputError("模型输出经一次纠正仍未通过结构或业务校验") from exc
                         corrections += 1

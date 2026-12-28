@@ -8,6 +8,7 @@ from openai import APITimeoutError
 from openai.types.chat import ChatCompletion
 
 from agent.llm import LLMClient
+from agent.telemetry import Trace
 from agent.orchestrator import run_research
 from agent.rag.reranking.reranker import rerank
 from agent.rag.retrieval.retriever import retrieve
@@ -92,8 +93,14 @@ class RoutingTests(unittest.IsolatedAsyncioTestCase):
         review = ReviewFeedback(decision="research_again", retry_task_ids=["task_1"], missing_points=["task_1 缺少实验信息"])
         llm = ScriptedLLM(ResearchPlan(objective="研究 RAG", tasks=[TASK], outline=["实验"]),
                           incomplete, review, incomplete, review, ReportDraft(sections=[]))
-        report = await self.run_request(llm, ResearchRequest(question="研究 RAG 的实验结果", use_web=True),
-                                        AsyncMock(side_effect=RuntimeError("private URL")))
+        with Trace("research").capture() as trace:
+            report = await self.run_request(llm, ResearchRequest(question="研究 RAG 的实验结果", use_web=True),
+                                            AsyncMock(side_effect=RuntimeError("private URL")))
+        roles = [s for s in trace.steps if s["kind"] == "agent"]
+        self.assertEqual([s["name"] for s in roles],
+                         ["planner", "researcher", "reviewer", "researcher", "reviewer", "writer"])
+        self.assertEqual([s["retry"] for s in roles if s["name"] == "researcher"], [0, 1])
+        self.assertEqual(trace.route, "research")
         self.assertEqual(llm.calls.count("ResearchNotes"), 2)
         self.assertEqual(report.status, "insufficient_evidence")
         self.assertEqual(len(report.tool_calls), 2)

@@ -216,6 +216,27 @@ Content-Type: application/json
 | `GET /api/knowledge/papers/search?query=...&limit=5` | 搜索 arXiv 论文 |
 | `POST /api/knowledge/papers/me/import` | 以 `{"paper_id":"2005.11401v4"}` 导入指定论文 |
 
+## 运行记录与可观测性
+
+升级已有实例时，在项目虚拟环境执行 `python -m alembic upgrade head`，然后重启 FastAPI。登录后，点击页面顶部的 **运行记录** 查看本账号最近 30 次研究、文件导入和论文导入。点击一条记录或从新报告进入详情，可以查看执行时间线。
+
+例如，研究耗时过长时，可以先看研究员的子任务是否并行，再看向量召回、重排、模型生成各花了多久，以及审核后是否触发补查。父步骤包含子步骤，并行步骤的时间会重叠，不能把各项耗时直接相加。
+
+- **统计范围**　P95 和失败次数按当前列表中的全部操作计算。个别工具失败后仍有可能完成研究，详情会标记异常步骤。请求完成也不代表答案正确。
+- **用量和费用**　只累计模型服务实际返回的 Token 数，包括生成、向量化和重排。缺少用量或单价时，页面会标明数据不完整或未计价。
+- **存储和排查**　PostgreSQL 的 `run_traces` 表按账号保留最近 100 次运行。响应头 `X-Trace-Id` 可用于匹配服务端 JSON 日志。登录后调用 `GET /api/traces?limit=30` 查看摘要（最多 100 条），调用 `GET /api/traces/{trace_id}` 查看详情。
+- **隐私**　追踪记录包含步骤名、模型名、耗时、用量、错误类型等元数据，不保存问题、回答、原文、工具参数或密钥。会话历史由原有功能单独保存。
+
+### 可选配置
+
+本地记录默认开启，无需外部服务。若要估算费用，在 `.env` 中按实际模型名设置每百万 Token 的美元单价。以下仅为格式示例，估算不考虑缓存折扣、阶梯价或按请求计费。
+
+```dotenv
+TECHSCOUT_PRICING_USD='{"example-model":{"input":1.0,"output":2.0}}'
+```
+
+如需将追踪元数据导出到 [Langfuse 的 OpenTelemetry 接口](https://langfuse.com/integrations/native/opentelemetry)，请在 `.env` 中填写 `LANGFUSE_BASE_URL`（实例根地址）、`LANGFUSE_PROJECT_ID` 和 `LANGFUSE_SECRET_KEY`，再设置 `TECHSCOUT_LANGFUSE_ENABLED=true`。仅本机地址允许 HTTP。导出默认关闭，后台发送失败时会记录警告并跳过该次导出。修改配置后重启 FastAPI。
+
 ## 项目结构
 
 ```text
@@ -229,9 +250,12 @@ tech-scout/
 │   ├── tools/            # 通用与专用工具、统一注册和权限
 │   ├── direct.py         # 通用回答节点
 │   ├── llm.py            # 角色模型配置与有限工具调用循环
+│   ├── telemetry.py      # 请求追踪、并行步骤与模型用量
 │   ├── schemas.py        # Agent 交接与引用的数据结构
 │   └── orchestrator.py   # LangGraph 编排与请求级上下文
 ├── backend/              # FastAPI、知识库及论文接口
+│   ├── observability.py  # 运行摘要、成本估算与记录存储
+│   ├── trace_export.py   # 可选的 Langfuse 导出
 │   └── static/           # 无需构建的 HTML / CSS / JavaScript 页面
 ├── evals/                # 题库、公开数据评测与结果汇总
 ├── tests/                # 工具、路由、RAG、导入和 API 测试

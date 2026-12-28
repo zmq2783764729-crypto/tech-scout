@@ -9,7 +9,9 @@ import re
 from threading import Lock
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from backend.observability import observe
+from agent.telemetry import span
 from sqlalchemy.orm import Session
 
 from agent.rag.embedding.embedder import Embedder
@@ -68,7 +70,8 @@ def ingest_document(
         try:
             pipeline = RAGPipeline(Embedder(), store, strategy)
 
-            return await pipeline.ingest(path, use_ocr=ocr)
+            with span("rag.ingest"):
+                return await pipeline.ingest(path, use_ocr=ocr)
 
         finally:
             store.client.close()
@@ -270,19 +273,17 @@ def my_documents(
 @router.post("/me/import")
 async def upload_private(
     request: Request,
+    response: Response,
     filename: str,
     user_id: int = Depends(get_current_user_id),
     strategy: ChunkStrategy | None = None,
     ocr: bool = False,
 ):
     """网页和命令行共用的私人文档入口。"""
-    content = await read_upload(request, filename)
-
-    return await asyncio.to_thread(
-        import_private,
-        user_id,
-        filename,
-        content,
-        strategy=strategy,
-        ocr=ocr,
-    )
+    async with observe(user_id, "document_import", response) as trace:
+        content = await read_upload(request, filename)
+        result = await asyncio.to_thread(
+            import_private, user_id, filename, content, strategy=strategy, ocr=ocr,
+        )
+        trace.root["outcome"] = "duplicate" if result["duplicate"] else "indexed"
+        return result
