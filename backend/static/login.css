@@ -1,0 +1,58 @@
+.auth-page {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 36px;
+  background: radial-gradient(ellipse at 16% 30%, #e4ebfe, transparent 62%), #f5f7fb;
+}
+.auth-panel {
+  display: grid;
+  grid-template-columns: 48% 52%;
+  width: min(960px, 100%);
+  border-radius: 24px;
+  overflow: hidden;
+  background: white;
+  box-shadow: 0 30px 90px #1a305b18, 0 4px 12px #1a305b06;
+}
+.sky {
+  color: white;
+  padding: 44px 11%;
+  background: url("/static/observatory.svg") center bottom / 100% auto no-repeat,
+    linear-gradient(#11265d, #223b93 55%, #486ce0);
+}
+.sky .brand { color: white; font-size: 24px; }
+.sky-copy { margin-top: 42px; }
+.sky h2 { font-size: clamp(30px, 3vw, 38px); line-height: 1.38; letter-spacing: 1px; }
+.sky p { color: #d2dfff; font-size: 15px; line-height: 1.85; }
+.auth-body { padding: 72px 15%; min-width: 0; align-self: center; }
+.auth-body h1 { font-size: 30px; }
+.auth-intro { color: var(--muted); margin: 8px 0 34px; font-size: 15px; }
+.auth-body input {
+  padding: 12px 14px;
+  width: 100%;
+  border: 1px solid #d6ddea;
+  border-radius: 9px;
+  font: inherit;
+  color: var(--ink);
+}
+.auth-body input:focus { outline: 3px solid #3956e812; border-color: var(--accent); }
+.auth-body input::placeholder { color: #8994a6; font-size: 14px; }
+.password-wrap { position: relative; }
+#username { margin-bottom: 18px; }
+#password { padding-right: 48px; }
+#show-password { position: absolute; inset: 0 0 0 auto; display: grid; place-items: center; width: 46px; border: none; background: transparent; color: var(--muted); }
+#show-password:hover, #switch-btn { color: var(--accent); }
+#submit-btn { margin-top: 28px; }
+.auth-switch { margin-top: 24px; text-align: center; color: var(--muted); font-size: 14px; }
+#switch-btn { font-weight: 600; border: none; background: transparent; padding: 4px; }
+#switch-btn:hover { text-decoration: underline; }
+@media (max-width: 800px) {
+  .auth-page { padding: 20px; }
+  .auth-panel { grid-template-columns: 100%; max-width: 460px; border-radius: 18px; }
+  .sky { padding: 30px; background-position: center 54%; }
+  .sky-copy { display: none; }
+  .auth-body { padding: 32px 8%; }
+  .auth-body h1 { font-size: 26px; }
+  .auth-intro { margin-bottom: 24px; }
+}

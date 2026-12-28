@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>登录 · TechScout</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/styles.css?v=2">
+  <link rel="stylesheet" href="/static/login.css?v=2">
+  <script type="module" src="/static/auth.js?v=2"></script>
+</head>
+<body class="auth-page">
+  <main class="auth-panel">
+    <section class="sky">
+      <div class="brand">
+        <svg class="brand-icon" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="white"/><path d="m28 11-5 12-12 6 6-13Z" fill="#3654d8"/><circle cx="20" cy="20" r="2.5" fill="white"/></svg>
+        TechScout
+      </div>
+      <div class="sky-copy">
+        <h2>让每个结论，<br>都能找到出处。</h2>
+        <p>从个人知识库和论文中检索证据，<br>生成带有原文引用的技术研究报告。</p>
+      </div>
+    </section>
+    <section class="auth-body">
+      <p class="eyebrow">个人技术研究助手</p>
+      <h1 id="auth-title">欢迎回来</h1>
+      <p class="auth-intro" id="auth-intro">登录后继续你的研究。</p>
+      <form id="auth-form" method="post">
+        <fieldset id="fields" disabled>
+          <label for="username">用户名</label>
+          <input id="username" name="username" placeholder="3 至 50 个字符" autocomplete="username" minlength="3" maxlength="50" required>
+          <label for="password">密码</label>
+          <div class="password-wrap">
+            <input type="password" id="password" name="password" placeholder="至少 8 个字符" minlength="8" maxlength="128" autocomplete="current-password" required>
+            <button type="button" id="show-password" aria-label="显示密码" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <path d="M2 12Q12-4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3"/><path id="slash" d="M3 3L21 21" visibility="hidden"/>
+              </svg>
+            </button>
+          </div>
+          <p id="auth-error" class="form-error" role="alert" hidden></p>
+          <button type="submit" id="submit-btn" class="primary-button">登录</button>
+          <div class="auth-switch">
+            <span id="switch-hint">还没有账号？</span>
+            <button type="button" id="switch-btn">立即注册</button>
+          </div>
+        </fieldset>
+      </form>
+      <noscript>请在浏览器中启用 JavaScript 后登录。</noscript>
+    </section>
+  </main>
+</body>
+</html>
