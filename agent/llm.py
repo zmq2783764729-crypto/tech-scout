@@ -22,7 +22,7 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 class LLMClient:
     async def generate(self, *, system: str, user: str, response_type: type[BaseModel],
-                       role="researcher", tools=None, validate=None, max_tool_calls=4) -> BaseModel:
+                       role="researcher", tools=None, validate=None, max_tool_calls=4, include_preferences=True) -> BaseModel:
         if role not in {"planner", "researcher", "reviewer", "writer", "direct"}:
             raise ValueError("未知 Agent 角色")
 
@@ -31,7 +31,7 @@ class LLMClient:
             return os.getenv(f"{role.upper()}_{name}", "").strip() or os.environ[f"LLM_{name}"]
 
         # 获取当前用户的长期偏好
-        prefs = user_preferences.get()
+        prefs = user_preferences.get() if include_preferences else None
 
         # 审核Agent保持独立，不直接注入个人偏好
         if prefs and role != "reviewer":

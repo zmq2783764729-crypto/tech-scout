@@ -45,8 +45,8 @@ flowchart TD
 | --- | --- | --- | --- |
 | `get_current_time` | 通用 | 全部 | 获取 UTC 和北京时间 |
 | `read_evidence` | 资料读取 | 已提供证据或检索上下文的角色 | 按已有证据 ID 返回原文、来源和页码；不允许任意文件路径 |
-| `retrieve_knowledge` | RAG 专用 | Researcher | 自选检索词和 top_k，从 Milvus 召回并重排真实片段 |
-| `search_papers` | 论文专用 | Researcher，且允许联网 | 获取 arXiv 标题、作者、摘要与带版本 ID |
+| `retrieve_knowledge` | RAG 专用 | Researcher | 自选检索词，默认省略 top_k 启用[动态证据选择](adaptive_topk.md)，需要固定数量时可传 1 到 5 |
+| `search_papers` | 论文专用 | Researcher，且允许联网 | 默认检索 OpenAlex 期刊，支持切换 arXiv。返回期刊名、标题、作者、摘要、论文 ID 及可导入 ID 列表 |
 | `import_paper` | 论文专用 | Researcher，且允许联网 | 导入搜索结果中的指定论文，之后需要重新检索全文 |
 
 实现分别在 `common.py`、`knowledge.py`、`papers.py`；注册代码提供名称、说明、参数结构、异步函数和可用角色。添加工具时在统一入口注册，不需要把实现复制进每个 Agent。
@@ -64,6 +64,8 @@ RAG 工具复用原有查询向量化、Milvus 召回、参考文献过滤和 Re
 - 深入研究仍遵守原有子任务和补查上限；一个子任务抛出未恢复的异常时，TaskGroup 取消其余任务。
 - Rerank 失败退回向量召回顺序并提示。输出纠正仍失败、模型超时、数据库错误分别映射到明确的 HTTP 响应。
 - 网页显示实际执行的工具名称、角色和成功状态。调用记录不持久化到会话；研究报告本身也不构成模型操作成功的证明。
+
+OpenAlex 的 `journal` 来自主发表来源。根据 [OpenAlex 的全文位置字段](https://help.openalex.org/data/locations/) 检查公开 PDF，排除标记为投稿稿件的版本，仅接受支持站点的 HTTPS 链接。网页和 Agent 只提交论文 ID，服务端重新查询并检查每次重定向。列表中的 `importable_ids` 表示可尝试导入，出版方仍可能限制下载。
 
 论文导入复用原有去重、PDF 保存、Docling 结构解析、分块、Embedding 和 Milvus 写入。同版本成功入库时跳过重复处理。超时的 PDF 解析线程可能继续完成，可刷新导入记录确认状态。手动搜索和本地文件导入入口继续可用。
 

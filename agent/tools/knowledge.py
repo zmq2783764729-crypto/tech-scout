@@ -7,7 +7,7 @@ class KnowledgeTools:
         self.evidence = dict(evidence or {})
         self.retrieved = False
 
-    async def retrieve_knowledge(self, query: str, top_k: int = 3):
+    async def retrieve_knowledge(self, query: str, top_k: int | None = None):
         self.retrieved = True
         hits = await self.rag.retrieve(query, top_k=top_k)
         self.evidence.update((item.evidence_id, item) for item in hits)

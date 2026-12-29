@@ -22,19 +22,11 @@ from agent.telemetry import span
 class RAGPipeline:
     """统一入口：选择分块方式、向量化、入库和检索。"""
 
-    def __init__(
-        self,
-        embedder: Embedder,
-        store: VectorStore,
-        strategy: str | None = None,
-    ):
-        self.embedder = embedder
-        self.store = store
+    def __init__(self, embedder: Embedder, store: VectorStore, strategy: str | None = None):
+        self.embedder, self.store = embedder, store
 
         # 优先使用传入的策略，其次读取 .env，默认递归分块。
-        self.strategy = (
-            strategy or os.getenv("CHUNKING_STRATEGY", "recursive")
-        ).strip().lower()
+        self.strategy = (strategy or os.getenv("CHUNKING_STRATEGY", "recursive")).strip().lower()
 
         if self.strategy not in {"recursive", "markdown", "semantic"}:
             raise ValueError("分块策略只支持 recursive、markdown、semantic")
@@ -49,11 +41,7 @@ class RAGPipeline:
                 from agent.rag.chunking.pdf_splitter import split_pdf_by_structure
 
                 # PDF 解析耗时，放到线程中执行，避免阻塞异步事件循环。
-                chunks = await asyncio.to_thread(
-                    split_pdf_by_structure,
-                    path,
-                    use_ocr=use_ocr,
-                )
+                chunks = await asyncio.to_thread(split_pdf_by_structure, path, use_ocr=use_ocr)
 
             else:
                 documents = load_documents(path)
@@ -65,31 +53,22 @@ class RAGPipeline:
                     chunks = split_documents_by_markdown_headings(documents)
 
                 else:
-                    chunks = await split_documents_by_semantics(
-                        documents, self.embedder
-                    )
+                    chunks = await split_documents_by_semantics(documents, self.embedder)
             step["items"] = len(chunks)
 
         if not chunks:
             return 0
 
         # 所有策略都返回 Chunk，后续处理共用。
-        vectors = await self.embedder.embed(
-            [chunk.text for chunk in chunks]
-        )
+        vectors = await self.embedder.embed([chunk.text for chunk in chunks])
         with span("milvus.upsert", items=len(chunks)):
             self.store.upsert(chunks, vectors)
 
         return len(chunks)
 
-    async def retrieve(self, query: str, top_k: int = 5) -> list[Evidence]:
+    async def retrieve(self, query: str, top_k: int | None = None) -> list[Evidence]:
         """根据问题检索相关原文和来源。"""
-        return await retrieve_evidence(
-            query=query,
-            embedder=self.embedder,
-            store=self.store,
-            top_k=top_k,
-        )
+        return await retrieve_evidence(query, self.embedder, self.store, top_k=top_k)
 
 
 def main():

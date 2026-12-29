@@ -59,10 +59,12 @@ textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px #3956e80c; b
 .web-option { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .web-option input { width: 16px; height: 16px; }
 .paper-search { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 20px; }
+#paper-search-form { display: grid; gap: 8px; }
+.paper-journal { font-size: 14px; font-weight: 600; margin: 8px 0 4px; }
 .paper-query-row { display: flex; gap: 10px; align-items: stretch; }
 .paper-query-row input { min-width: 0; flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: inherit; }
 .paper-query-row .primary-button { width: auto; margin: 0; padding: 10px 16px; white-space: nowrap; }
-.paper-card { border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-top: 12px; }
+.paper-card { border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-top: 12px; overflow-wrap: anywhere; }
 .paper-card details { font-size: 13px; line-height: 1.7; margin: 12px 0; }
 .paper-card .text-button { padding-left: 0; }
 .paper-title { color: var(--accent); font-weight: 600; line-height: 1.5; }

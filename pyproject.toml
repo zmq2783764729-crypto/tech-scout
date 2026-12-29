@@ -13,6 +13,7 @@ dependencies = [
     "psycopg[binary]>=3.1,<4",
     "langchain-text-splitters>=0.3,<2",
     "numpy>=1.26,<3",
+    "tiktoken==0.14.0",
     "fastapi>=0.115,<1",
     "pydantic>=2.9,<3",
     "uvicorn>=0.30,<1",
@@ -27,8 +28,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["httpx>=0.27,<1"]
-pdf = ["docling==2.158.0", "tiktoken==0.14.0"]
-eval = ["rank-bm25==0.2.2", "numpy>=1.26,<3", "tiktoken==0.14.0"]
+pdf = ["docling==2.158.0"]
+eval = ["rank-bm25==0.2.2", "numpy>=1.26,<3"]
 
 [tool.setuptools.packages.find]
 include = ["backend*", "agent*"]

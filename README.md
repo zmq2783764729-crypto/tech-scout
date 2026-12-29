@@ -2,7 +2,7 @@
 
 **个人技术研究助手 · Multi-Agent × RAG × Tool Calling**
 
-从本地技术资料和 arXiv 论文中查找证据，通过规划、研究、审查与写作协作，生成附带原文引用的研究报告。
+从本地技术资料、OpenAlex 收录的期刊论文和 arXiv 预印本中查找证据，通过规划、研究、审查与写作协作，生成附带原文引用的研究报告。
 
 [快速开始](#快速开始) · [工作流程](#工作流程) · [评测结果](#评测结果) · [项目结构](#项目结构) · [文档](#文档)
 
@@ -10,7 +10,7 @@
 
 - **研究技术问题**：自动选择通用回答、快速 RAG、深入研究或澄清路线；复杂问题拆成子任务，审查发现缺口后定向补查。
 - **管理本地知识库**：通过网页导入 PDF、Markdown 和 TXT，完成解析、分块、向量化与 Milvus 写入，展示导入状态和文本块数量。
-- **搜索并导入论文**：手动搜索 arXiv、查看摘要后选择导入；也可允许 Researcher 自主搜索、选择论文并入库。
+- **搜索并导入论文**：默认通过 OpenAlex 检索期刊文章与综述，可切换至 arXiv。网页和 Researcher 都能查看期刊名与摘要，选择可获取的 PDF 导入私人知识库。
 - **核对结论来源**：报告展示证据原文、文件来源、章节与 PDF 页码，支持复制和下载 Markdown。
 - **配置不同角色模型**：Planner、Researcher、Reviewer、Writer 和通用回答节点可分别配置模型、服务地址及凭据。
 - **查看实际工具调用**：统一注册通用和专用工具，网页展示调用角色、工具名称与执行状态；调用次数和补查轮次均有上限。
@@ -71,7 +71,7 @@ flowchart LR
 
 - **PDF**：Docling 解析阅读顺序、章节与表格，结构分块时保留页码与标题上下文；超长内容按 token 限长，默认过滤参考文献。
 - **TXT / Markdown**：可选 `recursive`、`markdown`、`semantic` 三种策略，后续共用向量化与入库链路。
-- **检索与引用**：先召回 20 条候选，再重排返回少量证据。引用 ID 与原文由程序保存，Researcher 只能引用实际检索到的证据。
+- **检索与引用**：Milvus 召回最多 20 条，重排后默认采用 Adaptive Top-K。根据相关性分差和每次检索 1,800 Token 的证据正文预算，最多返回 6 条。显式指定 `top_k` 时按固定条数返回。引用 ID 与原文由程序保存。
 - **异常处理**：重排失败回退到向量顺序并提示；JSON 或业务校验失败最多纠正一次，避免无限循环。
 
 ### 统一工具
@@ -81,7 +81,7 @@ flowchart LR
 | `get_current_time` | 获取真实 UTC 与北京时间 |
 | `read_evidence` | 按已有证据 ID 读取原文和来源 |
 | `retrieve_knowledge` | 查询本地知识库，执行向量检索和重排 |
-| `search_papers` | 搜索 arXiv 论文标题、作者、摘要及版本 ID |
+| `search_papers` | 检索 OpenAlex 期刊论文或 arXiv 预印本，返回论文信息和可尝试导入的 ID |
 | `import_paper` | 下载选定论文，解析并写入知识库 |
 
 工具在 [`agent/tools/registry.py`](agent/tools/registry.py) 中统一注册，按角色和联网开关开放。论文搜索摘要和导入成功记录不作为正文证据，导入后仍需检索全文。
@@ -89,6 +89,12 @@ flowchart LR
 每个 Agent 一次运行最多实际执行 4 个工具调用；深入研究最多并发 3 个子任务，整个请求共享 1 次论文导入尝试额度。更多细节见[路由、模型与工具说明](docs/routing_and_papers.md)。
 
 ## 评测结果
+
+**Multi-Query 与 Adaptive Top-K**　将原问题和两条改写分别检索，按 RRF 融合后保留最多 20 条，用原问题重排，再动态选取证据。SciFact 的 Recall@3 从 78.99% 提升至 80.49%，QASPER 从 62.23% 变为 61.92%。多查询默认关闭。[两阶段对照结果与开关配置](docs/multi_query.md)
+
+**Adaptive Top-K 对照实验**　同一份重排结果下，SciFact 动态方案平均选 3.19 条，覆盖率 81.36%，相比固定 Top4（81.16%）平均证据正文少用 22.26% Token。QASPER 动态方案平均选 5.05 条，与固定 Top5 的差异较小。[完整结果、成本与复现方法](docs/adaptive_topk.md)
+
+下表记录此前固定 K 的检索评测。动态返回集合的覆盖率与固定 Recall@3 分开统计。
 
 采用公开人工标注，分别检查相关论文检索与论文内证据检索。RRF 权重只用 SciFact train 的 40 道查询选择，测试阶段固定参数；逐题排序、错误、实际模型用量与代码快照均有保留。
 
@@ -144,12 +150,19 @@ EMBEDDING_MODEL=your-embedding-model
 RERANK_BASE_URL=https://your-provider.example/v1
 RERANK_API_KEY=your-rerank-key
 RERANK_MODEL=your-rerank-model
+# 默认开启。设为 false 可将未指定数量的检索恢复为固定 Top3。
+RAG_ADAPTIVE_TOP_K=true
+# 可选。启用后对原问题和最多两种改写共同检索。
+RAG_MULTI_QUERY=false
 
 # Milvus 与文本分块
 MILVUS_URI=http://localhost:19530
 MILVUS_TOKEN=
 MILVUS_COLLECTION=tech_docs_v1
 CHUNKING_STRATEGY=recursive
+
+# 可选，匿名额度有限
+OPENALEX_API_KEY=
 ```
 
 角色配置留空时继承默认 `LLM_*`；也可按需填写 `PLANNER_*`、`RESEARCHER_*`、`REVIEWER_*`、`WRITER_*` 和 `DIRECT_*` 的 `MODEL`、`BASE_URL`、`API_KEY`。修改配置后重启服务。更换 Embedding 模型时需使用新集合重新入库。
@@ -172,12 +185,14 @@ CHUNKING_STRATEGY=recursive
 ### 4. 导入资料并提问
 
 1. 打开页面，注册并登录，点击 **私人知识库 → 管理 / 导入**。
-2. 选择文字版 PDF、UTF-8 TXT 或 Markdown，等待导入完成；也可在 **联网搜索论文** 中按英文主题词或 arXiv ID 搜索后导入。
+2. 选择文字版 PDF、UTF-8 TXT 或 Markdown，等待导入完成。也可在 **联网搜索论文** 中输入英文主题词，或直接输入 OpenAlex ID（W 加数字）或 arXiv ID。
 3. 提出问题，选择 **自动判断 / 通用回答 / 快速 RAG / 深入研究**。
-4. 如需 Researcher 自主补充论文，勾选 **允许联网搜索并导入 arXiv 论文**。
+4. 如需 Researcher 自主补充论文，勾选 **允许联网搜索并导入论文**。
 5. 查看研究报告、原文引用、资料缺口与工具调用记录，或下载 Markdown。
 
-PDF 单文件上限 20 MiB，TXT / Markdown 为 2 MiB。网页默认不开启 OCR，首次 PDF 解析可能需要下载模型。相同文件名与内容会跳过成功的重复导入；同名内容不同返回冲突。导入目前采用追加方式。
+OpenAlex 默认筛选期刊文章及综述，排除已标记撤稿的记录。匿名访问受共享额度限制。如遇限流，请按 [OpenAlex 认证说明](https://help.openalex.org/api/authentication/) 获取个人密钥，填入本地 `.env` 的 `OPENALEX_API_KEY` 并重启后端。期刊名来自主发表来源，不能单凭该字段判断论文质量。
+
+仅对支持站点提供的开放 PDF 直链显示导入按钮。没有合适的直链时，可点击论文标题查看详情，获取全文后手动上传。PDF 单文件上限 20 MiB，TXT / Markdown 为 2 MiB。网页默认不开启 OCR，首次 PDF 解析可能需要下载模型。相同文件名与内容会跳过成功的重复导入；同名内容不同返回冲突。导入目前采用追加方式。
 
 命令行和网页使用相同的上传接口。先启动本机 8000 端口上的 FastAPI 服务，再执行以下命令并按提示输入 TechScout 用户名与密码。可选 `--strategy recursive|markdown|semantic` 或 PDF 的 `--ocr`。
 
@@ -213,8 +228,8 @@ Content-Type: application/json
 | `POST /api/chats/{conversation_id}/research` | 在指定会话内研究并保存问答 |
 | `GET /api/knowledge/me/documents` | 查看私人文档、导入记录和大小限制 |
 | `POST /api/knowledge/me/import?filename=...` | 以原始文件内容为请求体导入资料 |
-| `GET /api/knowledge/papers/search?query=...&limit=5` | 搜索 arXiv 论文 |
-| `POST /api/knowledge/papers/me/import` | 以 `{"paper_id":"2005.11401v4"}` 导入指定论文 |
+| `GET /api/knowledge/papers/search?query=...&source=openalex&limit=5` | 按主题查期刊，可选 `source=arxiv`。论文 ID 优先于来源选项 |
+| `POST /api/knowledge/papers/me/import` | 以 `{"paper_id":"..."}` 提交检索结果 `importable_ids` 中的 ID |
 
 ## 运行记录与可观测性
 

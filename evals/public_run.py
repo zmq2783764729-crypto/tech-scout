@@ -17,7 +17,8 @@ from rank_bm25 import BM25Okapi
 from agent.llm import LLMClient
 from agent.rag.answer import quick_report
 from agent.rag.embedding.embedder import Embedder
-from agent.rag.reranking.reranker import _rerank
+from agent.rag.reranking.reranker import _rerank, rerank
+from agent.telemetry import Trace
 from agent.rag.storage.vector_store import VectorStore
 from agent.runtime import tool_calls, warnings
 from agent.schemas import Chunk, Evidence, ResearchRequest
@@ -231,11 +232,15 @@ class ScopedRAG:
         self.index, self.paper = index, paper
         self.queries, self.hits = [], {}
 
-    async def retrieve(self, query, top_k=5):
+    async def retrieve(self, query, top_k=None):
         started = time.perf_counter()
         candidates = await self.index.retrieve_candidates(query, self.paper)
-        order, call = await ranked(self.index, query, candidates["dense"][:20])
-        items = [self.index.evidence(key) for key in order[:top_k]]
+        pool = [self.index.evidence(key) for key in candidates["dense"][:20]]
+        with Trace("eval").capture() as trace:
+            items = await rerank(query, pool, top_k)
+        step = next((s for s in trace.steps if s["name"] == "rerank"), {})
+        call = {"success": "error" not in step, "selection": step.get("selection"),
+                "seconds": step.get("duration_ms", 0) / 1000}
         self.hits.update({item.chunk_id: item for item in items})
         self.queries.append({"query": query, "top_k": top_k, "ids": [item.chunk_id for item in items],
                              "rerank": call, "seconds": time.perf_counter() - started})

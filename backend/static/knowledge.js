@@ -38,6 +38,7 @@ import { api } from "./api.js";
         source.target = "_blank";
         source.rel = "noopener noreferrer";
         info.append(source);
+        if (file.paper.journal) info.append(node("p", file.paper.journal, "paper-journal"));
       }
       const metadata = [formatSize(file.size_bytes)];
       if (Number.isInteger(file.chunk_count)) metadata.push(`${file.chunk_count} 个文本块`);
@@ -88,6 +89,7 @@ import { api } from "./api.js";
     get("import-button").disabled = value || !filesInput.files.length;
     get("import-button").textContent = value ? label : "导入知识库";
     get("paper-query").disabled = value;
+    get("paper-source").disabled = value;
     get("paper-search-button").disabled = value;
     get("paper-results").querySelectorAll("button").forEach((button) => { button.disabled = value; });
     get("knowledge-close").disabled = value;
@@ -165,23 +167,36 @@ import { api } from "./api.js";
     showError("");
     setImporting(true, "导入知识库");
     get("paper-search-button").textContent = "搜索中…";
-    get("paper-results").textContent = "正在查询 arXiv，请稍候…";
+    const source = get("paper-source").value;
+    get("paper-results").textContent = "正在查询论文，请稍候…";
     try {
-      const data = await api(`knowledge/papers/search?query=${encodeURIComponent(query)}`);
+      const data = await api(`knowledge/papers/search?query=${encodeURIComponent(query)}&source=${source}`);
       if (!Array.isArray(data.papers)) throw new Error("论文列表格式不正确，请重试。");
       const list = get("paper-results");
+      const available = new Set(data.importable_ids);
       list.replaceChildren();
       for (const paper of data.papers) {
         const card = node("article", "", "paper-card");
         const title = node("a", paper.title, "paper-title");
         title.href = paper.page_url; title.target = "_blank"; title.rel = "noopener noreferrer";
-        card.append(title, node("p", `${paper.paper_id} · ${paper.published.slice(0, 10)} · ${paper.authors.slice(0, 4).join(", ")}`, "section-description"));
-        const details = node("details", "");
-        details.append(node("summary", "查看摘要"), node("p", paper.summary));
-        const button = node("button", "下载并导入知识库", "text-button");
-        button.type = "button";
-        button.addEventListener("click", () => importPaper(paper, button));
-        card.append(details, button); list.append(card);
+        card.append(title);
+        if (paper.journal) card.append(node("p", paper.journal, "paper-journal"));
+        const meta = [paper.paper_id, paper.published.slice(0, 10), paper.authors.slice(0, 4).join(", ")];
+        card.append(node("p", meta.filter(Boolean).join(" · "), "section-description"));
+        if (paper.summary) {
+          const details = node("details", "");
+          details.append(node("summary", "查看摘要"), node("p", paper.summary));
+          card.append(details);
+        }
+        if (available.has(paper.paper_id)) {
+          const button = node("button", "下载并导入知识库", "text-button");
+          button.type = "button";
+          button.addEventListener("click", () => importPaper(paper, button));
+          card.append(button);
+        } else {
+          card.append(node("p", "暂无可自动下载的 PDF。点击标题查看详情，获取全文后可手动上传。", "section-description"));
+        }
+        list.append(card);
       }
       if (!data.papers.length) list.append(node("p", "未找到论文，请缩短检索词或换用英文主题词。"));
     } catch (error) {
